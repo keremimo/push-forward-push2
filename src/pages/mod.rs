@@ -4,6 +4,7 @@
 pub mod choices;
 pub mod device;
 pub mod mix;
+pub mod setup;
 
 use crate::ctx::{Ctx, EIGHT, News, Switch, What};
 use crate::keys::{Button, Input};
@@ -51,7 +52,7 @@ pub trait Page {
 
 /// The first one is there at the first start.
 pub fn all(ctx: &mut Ctx) -> Vec<Box<dyn Page>> {
-    vec![Box::new(mix::Mix::new(ctx)), Box::new(device::DevicePage::default())]
+    vec![Box::new(mix::Mix::new(ctx)), Box::new(device::DevicePage::default()), Box::new(setup::SetupPage::default())]
 }
 
 /// The tracks at the lower buttons: those above the pads, or the return tracks while Master is held.

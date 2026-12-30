@@ -2,13 +2,13 @@
 //! clock, no Push in here: news comes in, and what shall be shown and sent comes out.
 
 use crate::alone;
-use crate::ctx::{Ctx, News, Pad, Switch, What};
+use crate::ctx::{Ctx, Held, News, Pad, Switch, What};
 use crate::keys::{Button, Enc, Input};
 use crate::lights::{BLUE, GREEN, Lamp, Lamps, Lights, RED, WHITE, YELLOW};
 use crate::pads::{self, Pads};
 use crate::pages::{self, Page};
 use crate::player::Part;
-use crate::power::Power;
+use crate::power::{Power, Setup};
 use crate::view::{Body, View};
 use crate::ways::Table;
 use push_app::LiveMsg;
@@ -43,6 +43,8 @@ pub enum Out {
     Live(ToLive),
     Frame(Box<View>),
     Lights(Lights),
+    /// Of the Push 2 itself. In User mode the lights are not ours: the last ones before it are the right ones for it.
+    Setup(Setup),
     /// For the next start.
     Save(Value),
 }
@@ -59,6 +61,8 @@ pub struct Ui {
     /// And since when.
     power: Option<(Power, Duration)>,
     dark: bool,
+    /// All controls go to Live's own MIDI mapping, but for the User button.
+    user: bool,
     /// A finger is on this one.
     finger: Option<Enc>,
     /// Knobs that did their part since Delete is down.
@@ -69,6 +73,7 @@ pub struct Ui {
     part: Part,
     view: Option<View>,
     lights: Option<Lights>,
+    setup: Option<Setup>,
 }
 
 impl Ui {
@@ -93,12 +98,14 @@ impl Ui {
             pad: 0,
             power: None,
             dark: false,
+            user: false,
             finger: None,
             wiped: vec![],
             table: Table::silent(),
             part: Part::default(),
             view: None,
             lights: None,
+            setup: None,
         }
     }
 
@@ -107,16 +114,18 @@ impl Ui {
         match m {
             Msg::Plugged => {
                 self.plugged = true;
-                (self.view, self.lights) = (None, None);
+                (self.view, self.lights, self.setup) = (None, None, None);
             }
             Msg::Unplugged => {
                 self.plugged = false;
-                (self.power, self.finger) = (None, None);
+                (self.power, self.finger, self.user) = (None, None, false);
+                self.ctx.power = None;
                 self.ctx.unplugged();
             }
             Msg::Power(p) => {
                 if self.power.is_none_or(|(old, _)| old != p) {
                     self.power = Some((p, now));
+                    self.ctx.power = Some(p);
                 }
             }
             Msg::Dark(on) => self.dark = on,
@@ -135,7 +144,7 @@ impl Ui {
     }
 
     fn ready(&self) -> bool {
-        self.plugged && self.ctx.state() == State::Ready
+        self.plugged && !self.user && self.ctx.state() == State::Ready
     }
 
     fn hear(&mut self, m: LiveMsg) {
@@ -152,6 +161,10 @@ impl Ui {
     }
 
     fn input(&mut self, i: Input) {
+        if self.user {
+            self.user = i != Input::Press(Button::User);
+            return;
+        }
         let now = self.ctx.now;
         let mut short = None;
         match i {
@@ -220,6 +233,10 @@ impl Ui {
         let shift = ctx.held.is(Button::Shift);
         match b {
             Button::Shift => {}
+            Button::User => {
+                self.user = true;
+                (ctx.held, self.finger) = (Held::default(), None); // their end goes to the other port
+            }
             Button::Play => _ = ctx.ask("transport", "play_toggle", json!({})),
             Button::Record => ctx.switch(if shift { Switch::RecordMode } else { Switch::SessionRecord }),
             Button::Undo => _ = ctx.ask("transport", if shift { "redo" } else { "undo" }, json!({})),
@@ -290,6 +307,11 @@ impl Ui {
                 out.extend(self.lights.clone().map(Out::Lights));
             }
         }
+        let setup = Some(pages::setup::setup(&self.ctx.kept, self.user));
+        if setup != self.setup {
+            self.setup = setup;
+            out.extend(setup.map(Out::Setup));
+        }
         let kept = self.ctx.kept.json();
         if kept != self.saved {
             self.saved = kept.clone();
@@ -306,6 +328,7 @@ impl Ui {
         };
         View {
             body: match ctx.state() {
+                _ if self.user => Body::Say("USER MODE"),
                 State::Away => Body::Say("LIVE IS NOT THERE"),
                 State::Old => Body::Say("UPDATE PUSHFORWARD, THEN RESTART LIVE"),
                 State::Ready => self.pages[self.page].body(ctx),
@@ -329,6 +352,9 @@ impl Ui {
             self.buttons(&mut l);
             self.pages[self.page].lamps(&self.ctx, &mut l);
             self.pads[self.pad].lamps(&self.ctx, &mut l);
+            l.set(Button::User, Lamp::Low, WHITE);
+        } else if self.user {
+            l.set(Button::User, Lamp::On, WHITE);
         }
         l.done()
     }

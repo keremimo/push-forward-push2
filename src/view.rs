@@ -1,6 +1,6 @@
 //! What the screen shows. Pages make it, `paint` draws it. It is compared with the one before: only a new one is drawn.
 
-use crate::pages::{choices::ChoicesView, device::DeviceView, mix::MixView};
+use crate::pages::{choices::ChoicesView, device::DeviceView, mix::MixView, setup::SetupView};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct View {
@@ -25,6 +25,7 @@ pub enum Body {
     Mix(MixView),
     Device(DeviceView),
     Choices(ChoicesView),
+    Setup(SetupView),
 }
 
 /// A track in the row below.

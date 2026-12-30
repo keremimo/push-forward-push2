@@ -14,6 +14,7 @@ pub use values::{Switch, What};
 
 use crate::clock::Clock;
 use crate::model::{self, Device, Notes, OwnClip, OwnTrack, PlayPos, Scale, Tracks, Transport, Window};
+use crate::power::Power;
 use crate::turn::Turns;
 use own::Own;
 use push_app::LiveMsg;
@@ -74,6 +75,8 @@ struct Take {
     asked: Duration,
     /// Why not: said once.
     no: String,
+    /// Other tracks that sound with it, as Live names them.
+    also: Value,
 }
 
 /// Answer to a question of a page or of the pads, by the number that [`Ctx::ask`] gave.
@@ -94,11 +97,14 @@ pub struct Ctx {
     pub held: Held,
     pub kept: Kept,
     pub set: Set,
+    /// Of the Push 2. None: it did not say yet.
+    pub power: Option<Power>,
     /// Live's beat between two answers. Runs only while `own.play` is on.
     pub clock: Clock,
     /// Top left pad: track and scene, from the start of the Set.
     place: (usize, usize),
     script: Script,
+    version: String,
     own: Own,
     turns: Turns<What>,
     asked: Vec<(u64, Ask)>,
@@ -121,7 +127,9 @@ impl Ctx {
             set: Set::default(),
             clock: Clock::default(),
             place,
+            power: None,
             script: Script::new(NEEDS),
+            version: String::new(),
             own: Own::default(),
             turns: Turns::default(),
             asked: vec![],
@@ -133,6 +141,11 @@ impl Ctx {
 
     pub fn state(&self) -> State {
         self.script.state()
+    }
+
+    /// Of the Remote Script in Live.
+    pub fn script_version(&self) -> &str {
+        &self.version
     }
 
     /// Asks Live. Name what you mean by its number, never by its place: that can be another one by now. If Live says
@@ -221,6 +234,9 @@ impl Ctx {
     }
 
     pub(crate) fn hear(&mut self, m: LiveMsg) -> Option<News> {
+        if let LiveMsg::Up(v) = &m {
+            self.version = model::ascii(v);
+        }
         match self.script.hear(m, self.now) {
             Heard::Up | Heard::Lost => self.away(),
             Heard::Answer { id, data } => {
@@ -280,7 +296,12 @@ impl Ctx {
             self.turns.answered(what);
         }
         match (ask, data) {
-            (Ask::Take(track), data) => self.taken(track, data.err()),
+            (Ask::Take(track), data) => {
+                if let Ok(answer) = &data {
+                    self.sounds_along(track, &answer["also"]);
+                }
+                self.taken(track, data.err());
+            }
             (Ask::Own, Ok(_)) | (Ask::Switch(..), Ok(_)) => {}
             (Ask::Turn(what, v), Ok(answer)) => self.took(what, v, &answer),
             (Ask::Reset(what), Ok(answer)) => self.was_reset(what, &answer),
@@ -314,6 +335,22 @@ impl Ctx {
         self.take.no = code;
     }
 
+    /// Said when it changes: Live answers again and again.
+    fn sounds_along(&mut self, track: u64, also: &Value) {
+        if self.take.want != Some(track) || self.take.also == *also {
+            return;
+        }
+        self.take.also = also.clone();
+        let name = |v: &Value| {
+            let at = v.as_u64()? as usize;
+            Some(self.set.tracks.tracks.get(at).map_or_else(|| format!("TRACK {}", at + 1), |t| t.name.clone()))
+        };
+        let names: Vec<_> = also.as_array().into_iter().flatten().filter_map(name).collect();
+        if !names.is_empty() {
+            self.say(&format!("ALSO PLAYS: {}", names.join(", ")));
+        }
+    }
+
     /// The pads play this track, or none. Again and again, Live forgets it.
     fn send_take(&mut self, want: Option<u64>) {
         if want != self.take.want {
@@ -327,7 +364,11 @@ impl Ctx {
         if let Some(track) = want {
             self.take.asked = self.now;
             self.asked.retain(|a| !matches!(a.1, Ask::Take(_)));
-            self.ask_as(Ask::Take(track), "play", "take", json!({"track": track_ref(track), "input": PADS}));
+            let mut more = json!({"track": track_ref(track), "input": PADS});
+            if self.kept.text("apart") == "off" {
+                more["apart"] = false.into(); // the track of the Push 3 may hear our pads too
+            }
+            self.ask_as(Ask::Take(track), "play", "take", more);
         }
     }
 
