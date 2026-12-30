@@ -6,7 +6,7 @@ use crate::ctx::{Ctx, Held, News, Pad, Switch, What};
 use crate::edit;
 use crate::keys::{Button, Enc, Input};
 use crate::lights::{BLUE, GREEN, Lamp, Lamps, Lights, RED, WHITE, YELLOW};
-use crate::pads::{self, Pads};
+use crate::pads::{self, Pads, steps};
 use crate::pages::{self, Page};
 use crate::player::Part;
 use crate::power::{Power, Setup};
@@ -140,6 +140,7 @@ impl Ui {
             Msg::Tick => {
                 self.ctx.tick();
                 if self.ready() {
+                    self.ctx.look_anew();
                     self.pages[self.page].tick(&mut self.ctx);
                     self.pads[self.pad].tick(&mut self.ctx);
                     edit::tick(&mut self.ctx);
@@ -307,7 +308,11 @@ impl Ui {
     /// The pads that are on now.
     fn fit(&mut self) {
         let fits = |p: &dyn Pads| p.button() == self.mode && p.fits(&self.ctx);
-        self.pad = self.pads.iter().position(|p| fits(&**p)).unwrap_or(0);
+        let now = self.pads.iter().position(|p| fits(&**p)).unwrap_or(0);
+        if now != self.pad {
+            self.pad = now;
+            self.ctx.steps.let_go();
+        }
     }
 
     fn out(&mut self) -> Vec<Out> {
@@ -376,7 +381,8 @@ impl Ui {
                 State::Old => Body::Say("UPDATE PUSHFORWARD, THEN RESTART LIVE"),
                 State::Ready => edit::body(ctx).unwrap_or_else(|| self.pages[self.page].body(ctx)),
             },
-            big: self.finger.and_then(big),
+            // the knobs are those of a held step, not of the page
+            big: self.finger.filter(|e| !matches!(e, Enc::N(_)) || steps::held(ctx).next().is_none()).and_then(big),
             master: ctx.knob(What::Master),
             tempo: ctx.shown(What::Tempo, ctx.set.transport.tempo),
             scene: ctx.place().1,

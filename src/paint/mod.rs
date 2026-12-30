@@ -9,6 +9,7 @@ mod mix;
 pub mod notes;
 mod row;
 mod setup;
+mod steps;
 
 use crate::view::{Body, Knob, Name, View};
 use push_draw::{Canvas, Rgba, text};
@@ -120,6 +121,7 @@ pub fn paint(c: &mut Canvas, v: &View) {
         Body::Browse(b) => browse::draw(&mut p, b),
         Body::Setup(s) => setup::draw(&mut p, s),
         Body::Clip(c) => clip::draw(&mut p, c),
+        Body::Steps(s) => steps::draw(&mut p, s),
         Body::Row(r) => row::draw(&mut p, r),
     }
     about(&mut p, v);

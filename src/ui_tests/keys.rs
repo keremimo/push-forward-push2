@@ -60,7 +60,7 @@ fn shift_and_octave_go_by_one_note() {
 #[test]
 fn chords_of_the_scale() {
     let mut b = keys(json!({}), 0);
-    b.press(Button::Layout);
+    (0..3).for_each(|_| _ = b.press(Button::Layout));
     assert_eq!(b.said(), "LAYOUT: CHORDS");
     let chord = |b: &Bench, row: usize, col: usize| b.table().all(row * 8 + col).map(|n| n.1).collect::<Vec<_>>();
     assert_eq!(chord(&b, 0, 0), [48, 52, 55]);

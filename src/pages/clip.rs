@@ -5,6 +5,7 @@ use crate::ctx::{Ctx, EIGHT, Field, Told, What};
 use crate::keys::{Button, Input};
 use crate::lights::{Lamps, WHITE};
 use crate::model::OwnClip;
+use crate::pads::steps;
 use crate::paint::notes::Roll;
 use crate::view::{Body, Knob, Name};
 
@@ -31,6 +32,8 @@ pub struct ClipView {
     pub roll: Option<Roll>,
     /// Where it starts and ends.
     pub marks: (f64, f64),
+    /// What the pads show of it as steps.
+    pub part: Option<(f64, f64)>,
     pub tracks: Vec<Name>,
 }
 
@@ -80,26 +83,11 @@ impl ClipPage {
 }
 
 fn clip(ctx: &Ctx) -> Option<&OwnClip> {
-    ctx.set.clip.get().filter(|c| Some(c.id) == ctx.clip_id())
-}
-
-/// Beats of a bar.
-fn bar(c: &OwnClip) -> f64 {
-    4. * f64::from(c.signature.0) / f64::from(c.signature.1)
-}
-
-/// All of it that can play, as Live has it: from, to. One that is recorded has no end yet: as many times 4 bars as it needs.
-fn whole(ctx: &Ctx, c: &OwnClip) -> (f64, f64) {
-    let from = c.start.min(c.loop_start);
-    if c.endless {
-        let (bars, at) = (4. * bar(c), ctx.set.play.pos.unwrap_or(from));
-        return (from, from + bars * (((at - from) / bars).floor().max(0.) + 1.));
-    }
-    (from, c.end.max(c.loop_end).max(from + 0.25))
+    ctx.known_clip()
 }
 
 fn roll(ctx: &Ctx, c: &OwnClip) -> Roll {
-    let (from, to) = whole(ctx, c);
+    let (from, to) = ctx.whole_clip(c);
     let v = |f| ctx.newest_of_clip(c.id, f);
     let looped =
         (v(Field::Looping) > 0.5 && !c.endless).then(|| (v(Field::LoopStart), v(Field::LoopStart) + v(Field::LoopLength)));
@@ -110,7 +98,7 @@ fn roll(ctx: &Ctx, c: &OwnClip) -> Roll {
         color: c.color,
         looped,
         at: ctx.set.play.pos,
-        bar: bar(c),
+        bar: c.bar(),
         ..Roll::default()
     }
 }
@@ -152,7 +140,7 @@ impl Page for ClipPage {
     }
 
     fn tick(&mut self, ctx: &mut Ctx) {
-        let part = clip(ctx).filter(|c| c.midi).map(|c| whole(ctx, c));
+        let part = clip(ctx).filter(|c| c.midi).map(|c| ctx.whole_clip(c));
         ctx.look_at_notes(part);
     }
 
@@ -178,6 +166,7 @@ impl Page for ClipPage {
             knobs: (0..EIGHT).map(|n| ctx.knob(self.knob(ctx, n)?)).collect(),
             roll: c.filter(|_| !self.launch).map(|c| roll(ctx, c)),
             marks: c.map_or((0., 0.), |c| (ctx.newest_of_clip(c.id, Field::Start), ctx.newest_of_clip(c.id, Field::End))),
+            part: steps::shown_part(ctx),
             tracks: names(ctx),
         })
     }

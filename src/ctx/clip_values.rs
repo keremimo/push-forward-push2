@@ -2,6 +2,7 @@
 //! Live's but move all notes at once: see [`Slide`].
 
 use super::clips::GRIDS;
+use super::notes::is_known;
 use super::{Ask, Ctx, What};
 use crate::keys::Button;
 use crate::model::{OwnClip, Param};
@@ -75,7 +76,7 @@ fn nearest(color: u32) -> usize {
 }
 
 /// As Live writes it: bars, beats, sixteenths. The first bar is 1, a length counts from 0.
-fn beats(c: &OwnClip, v: f64, first: i64) -> String {
+pub fn beats(c: &OwnClip, v: f64, first: i64) -> String {
     let beat = 4. / f64::from(c.signature.1);
     let bar = beat * f64::from(c.signature.0);
     let v = v + 1e-6;
@@ -274,10 +275,12 @@ impl Ctx {
         let velocity = f == Field::Velocity;
         if self.slide(id, f).is_none() {
             let notes = self.set.notes.get().filter(|n| n.clip == id && velocity);
-            if notes.is_some_and(|n| n.more) {
+            if notes.is_some() && self.is_crowded() {
                 return self.say("TOO MANY NOTES");
             }
-            let notes: Vec<_> = notes.map(|n| n.notes.iter().map(|n| (n.id, n.velocity)).collect()).unwrap_or_default();
+            let notes: Vec<_> = notes
+                .map(|n| n.notes.iter().filter(|n| is_known(n.id)).map(|n| (n.id, n.velocity)).collect())
+                .unwrap_or_default();
             if velocity && notes.is_empty() {
                 return;
             }

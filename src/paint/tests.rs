@@ -152,6 +152,10 @@ fn clip_and_row_columns_do_not_overlap() {
             words(&draw(&clip(audio, launch, text)), text);
         }
     }
+    for text in ["", LONG] {
+        let c = draw(&steps(text, [text; 4])); // only its values are in columns
+        assert!([120, 240, 360, 480].into_iter().all(|x| (100..160).all(|y| c.get(x, y) == GROUND)), "{text}");
+    }
     let c = draw(&row(LONG, "x", &[LONG; 8], Some(3)));
     assert!((120..960).step_by(120).all(|x| (130..160).all(|y| c.get(x, y) == GROUND)));
 }
@@ -258,6 +262,8 @@ fn pages() {
         ("clip-audio", clip(true, false, "")),
         ("clip-long", clip(true, false, LONG)),
         ("clip-launch", clip(true, true, "")),
+        ("steps", steps("Kick 909", ["100", "1.00", "0 %", "100 %"])),
+        ("steps-long", steps(LONG, ["1 - 127", "0.13 - 16.00", "-49 - 49 %", "0 - 100 %"])),
         ("clip-none", no_clip("NO CLIP", "IN SESSION: HOLD SELECT AND TAP A CLIP, OR START ONE ON THIS TRACK")),
         (
             "fixed-length",

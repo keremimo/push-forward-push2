@@ -26,6 +26,16 @@ pub(super) enum Spot {
     Is(u64),
 }
 
+impl Spot {
+    /// The name that commands take.
+    pub fn json(self) -> Value {
+        match self {
+            Self::At(n, 0) => n.into(),
+            Self::At(_, id) | Self::Is(id) => track_ref(id).into(),
+        }
+    }
+}
+
 impl Pick {
     fn json(self, follow: &str, id: impl Fn(u64) -> Value) -> Value {
         match self {
@@ -41,8 +51,10 @@ pub(super) struct Own {
     pub track: Pick,
     pub device: Pick,
     pub clip: Pick,
-    /// The part of the own clip whose notes Live tells, in beats.
-    pub notes: Option<(f64, f64)>,
+    /// The parts of the own clip whose notes page and pads need, in beats.
+    pub notes: Vec<(f64, f64)>,
+    /// All of them together are too many notes for one answer, in this clip.
+    pub crowded: Option<u64>,
     /// How many tracks and scenes Live tells of. Not set: 8 x 8.
     pub size: Option<(usize, usize)>,
     /// Track and device before the master was picked with its button.
@@ -165,9 +177,33 @@ impl Ctx {
         self.aim(Pick::Follow);
     }
 
-    /// Asks for the notes of the own clip in this part, in beats. Only if the topic `own.notes` is on.
+    /// Asks for the notes of the own clip in this part, in beats. In each `tick`, and only if the topic `own.notes` is on.
+    /// Page and pads can both do it.
     pub fn look_at_notes(&mut self, part: Option<(f64, f64)>) {
-        self.own.notes = part;
+        self.own.notes.extend(part);
+    }
+
+    /// Before page and pads say again what they need.
+    pub(crate) fn look_anew(&mut self) {
+        self.own.notes.clear();
+    }
+
+    /// We do not know all notes that the page asked for.
+    pub(super) fn is_crowded(&self) -> bool {
+        self.set.notes.get().is_some_and(|n| n.more) || (self.own.crowded.is_some() && self.own.crowded == self.clip_id())
+    }
+
+    /// All that is needed. If that is too much: the shortest part.
+    fn part_of_notes(&mut self) -> Option<(f64, f64)> {
+        let all = &self.own.notes;
+        if all.len() < 2 {
+            self.own.crowded = None;
+            return all.first().copied();
+        }
+        if self.is_crowded() {
+            return all.iter().copied().min_by(|a, b| (a.1 - a.0).total_cmp(&(b.1 - b.0)));
+        }
+        all.iter().copied().reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
     }
 
     /// Asks for a larger part of the Set than 8 x 8, for an overview. 64 x 64 at most. None: 8 x 8.
@@ -283,7 +319,13 @@ impl Ctx {
     pub(super) fn hear_notes(&mut self, data: &Value) {
         match model::notes(data) {
             Some(n) if matches!(self.own.clip, Pick::Id(id) if id != n.clip) => {}
-            Some(n) => self.set.notes = Told::Is(n),
+            Some(n) => {
+                if n.more && self.own.notes.len() > 1 {
+                    self.own.crowded = Some(n.clip);
+                }
+                self.set.notes = Told::Is(n);
+                self.edit_again();
+            }
             None if self.old_news() => {}
             None => self.set.notes = Told::Nothing,
         }
@@ -291,6 +333,7 @@ impl Ctx {
 
     /// Tells Live what is ours, if it does not know yet.
     pub(super) fn send_own(&mut self) {
+        let notes = self.part_of_notes();
         let (track, scene) = self.own.from.unwrap_or(self.place);
         let (tracks, scenes) = self.own.size.unwrap_or((super::EIGHT, super::EIGHT));
         let want = [
@@ -298,7 +341,7 @@ impl Ctx {
             ("device_id", self.own.device.json("selected", Value::from)),
             ("clip_id", self.own.clip.json("playing", Value::from)),
             ("window", json!({"track": track, "scene": scene, "tracks": tracks, "scenes": scenes})),
-            ("notes", self.own.notes.map_or(Value::Null, |(from, to)| json!({"from": from, "to": to}))),
+            ("notes", notes.map_or(Value::Null, |(from, to)| json!({"from": from, "to": to}))),
         ];
         let new: Map<_, _> =
             want.into_iter().filter(|(k, v)| self.own.sent.get(*k) != Some(v)).map(|(k, v)| (k.to_string(), v)).collect();

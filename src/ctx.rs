@@ -5,20 +5,23 @@ mod clips;
 mod held;
 mod kept;
 mod master;
+mod notes;
 mod own;
 mod playing;
 mod scale;
 mod slot;
+mod steps;
 mod take;
 mod values;
 mod wipe;
 
-pub use clip_values::{Field, RECORD_GRIDS};
+pub use clip_values::{Field, RECORD_GRIDS, beats as beats_text};
 pub use clips::{BLOCK, GRIDS, LENGTHS};
 pub use held::{Held, Pad, Sound};
 pub use kept::Kept;
 pub use own::{Told, track_ref};
 pub use playing::{Change, Latch, Playing, Rack};
+pub use steps::{Act, Cell, Down, Press, Steps};
 pub use values::{Switch, What};
 
 use crate::clock::Clock;
@@ -80,6 +83,8 @@ enum Ask {
     Take(u64),
     Edit(Edit),
     Slide(Field),
+    /// Our number of an edit of notes.
+    Notes(u64),
     Scale,
     LookAtScale,
 }
@@ -143,6 +148,10 @@ pub struct Ctx {
     pub again: bool,
     left: bool,
     pub(crate) clips: Clips,
+    pub steps: Steps,
+    edits: notes::NoteEdits,
+    /// Live said then where the clip plays.
+    played: Duration,
     transpose: Slide,
     velocity: Slide,
     /// The page of this button shall open.
@@ -155,7 +164,7 @@ impl Ctx {
         let place = (kept.number("track"), kept.number("scene"));
         kept.set("track", place.0);
         kept.set("scene", place.1);
-        let playing = crate::pads::play::saved(&kept);
+        let (playing, steps) = (crate::pads::play::saved(&kept), crate::pads::steps::saved(&kept));
         Self {
             now: Duration::ZERO,
             held: Held::default(),
@@ -180,6 +189,9 @@ impl Ctx {
             again: false,
             left: false,
             clips: Clips::default(),
+            steps,
+            edits: notes::NoteEdits::default(),
+            played: Duration::ZERO,
             transpose: Slide::default(),
             velocity: Slide::default(),
             open: None,
@@ -285,6 +297,8 @@ impl Ctx {
         self.own.sent.clear();
         self.wanted.clear();
         self.clips = Clips::default();
+        self.edits = notes::NoteEdits::default();
+        self.steps.let_go();
         (self.transpose, self.velocity) = Default::default();
     }
 
@@ -358,7 +372,7 @@ impl Ctx {
             "own.play" => {
                 let p = model::play(data);
                 self.clock.heard(p.beat, p.tempo, p.playing, self.now);
-                self.set.play = p;
+                (self.set.play, self.played) = (p, self.now);
             }
             "scale" => self.hear_scale(data),
             _ => {}
@@ -377,6 +391,7 @@ impl Ctx {
                 self.taken(track, data.err());
             }
             (Ask::Edit(e), data) => self.edited(e, data),
+            (Ask::Notes(n), data) => self.notes_edited(n, data),
             (Ask::Slide(f), data) => self.slid(f, data.err()),
             (Ask::Turn(what @ (What::Clip(..) | What::RecordQuantize), _), Err(no)) => {
                 self.turns.retain(|w| w != what); // back to what Live has
@@ -423,6 +438,7 @@ impl Ctx {
             }
             self.wanted = WANTED.into_iter().filter(|t| on_now(t)).collect();
             if on {
+                self.send_notes(); // can ask for them again
                 self.send_own();
             }
             let all: Vec<_> = ALWAYS.iter().map(|t| (*t, on)).chain(WANTED.iter().map(|t| (*t, on_now(t)))).collect();

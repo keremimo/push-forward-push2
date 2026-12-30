@@ -137,6 +137,7 @@ fn benches() -> Vec<(&'static str, Bench)> {
     slices.topic("own.slices", json!({"device_id": 6, "slices": (0..64).collect::<Vec<_>>()}));
     vec![
         ("keys", make(json!({}), json!({}))),
+        ("keys and steps", make(json!({"keys": "both"}), json!({}))),
         ("chords", make(json!({"keys": "chords"}), json!({}))),
         ("drums", make(json!({}), json!({"drum_rack": 77}))),
         ("64", make(json!({"drums": "64"}), json!({"drum_rack": 77}))),

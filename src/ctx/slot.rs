@@ -38,6 +38,7 @@ impl Ctx {
         if let (Some(track), true) = (self.track_id(), total > 0) {
             let scene = scene.min(total - 1);
             self.keep_track(track); // the slot belongs to it
+            self.steps.give_up();
             self.show_own_track();
             self.show(None, Some(scene));
             self.pick_spot(Spot::At(scene, 0));

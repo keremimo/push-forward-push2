@@ -31,6 +31,10 @@ pub fn draw(p: &mut Pen, v: &ClipView) {
     p.left(4 * COLUMN + 24, STATUS, v.state, 9, SKY);
     if let Some(r) = &v.roll {
         notes::draw(p, PICTURE, r);
+        if let Some((from, to)) = v.part {
+            let x = |beat: f64| PICTURE.x + (((beat - r.from) / (r.to - r.from)).clamp(0., 1.) * f64::from(PICTURE.w)) as i32;
+            p.0.fill(x(from), PICTURE.y + PICTURE.h, x(to) - x(from), 2, WHITE);
+        }
         flag(p, (v.marks.0 - r.from) / (r.to - r.from), 1);
         flag(p, (v.marks.1 - r.from) / (r.to - r.from), -1);
     }
@@ -58,7 +62,7 @@ fn flag(p: &mut Pen, at: f64, to: i32) {
 }
 
 /// A knob without its ring: the picture is there.
-fn value(p: &mut Pen, column: usize, k: &Knob) {
+pub fn value(p: &mut Pen, column: usize, k: &Knob) {
     p.middle(center(column), 111, 1, &k.name, DIM);
     let (base, scale) = if k.text.len() <= 8 { (131, BIG) } else { (127, 1) };
     p.middle(center(column), base, scale, &k.text, if k.on { WHITE } else { DIM });

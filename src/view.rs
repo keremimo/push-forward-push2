@@ -1,7 +1,9 @@
 //! What the screen shows. Pages make it, `paint` draws it. It is compared with the one before: only a new one is drawn.
 
 use crate::pages::browse::BrowseView;
-use crate::pages::{choices::ChoicesView, clip::ClipView, device::DeviceView, mix::MixView, row::RowView, setup::SetupView};
+use crate::pages::{
+    choices::ChoicesView, clip::ClipView, device::DeviceView, mix::MixView, row::RowView, setup::SetupView, steps::StepsView,
+};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct View {
@@ -30,6 +32,8 @@ pub enum Body {
     Setup(SetupView),
     Row(RowView),
     Clip(ClipView),
+    /// In place of all while a step is held.
+    Steps(StepsView),
 }
 
 /// A track in the row below.

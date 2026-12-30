@@ -3,6 +3,7 @@
 use super::{PlaceView, Tone, Way};
 use crate::ctx::{Ctx, Told};
 use crate::model::Device;
+use crate::model::note_name;
 use serde_json::{Value, json};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -93,12 +94,6 @@ impl Place {
         };
         PlaceView { text, tone: if matches!(self, Self::Replace(..)) { Tone::Care } else { Tone::Plain } }
     }
-}
-
-/// As Live writes it: 60 is C3.
-fn note_name(note: u8) -> String {
-    const NAMES: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
-    format!("{}{}", NAMES[usize::from(note % 12)], i16::from(note / 12) - 2)
 }
 
 /// A device that this page loaded, and what it is.

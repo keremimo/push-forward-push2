@@ -211,6 +211,13 @@ pub struct Note {
     pub chance: f64,
 }
 
+impl OwnClip {
+    /// Beats of a bar.
+    pub fn bar(&self) -> f64 {
+        4. * f64::from(self.signature.0) / f64::from(self.signature.1)
+    }
+}
+
 /// Live says -1 (or -2) for none.
 fn slot(v: &Value) -> Option<usize> {
     usize::try_from(v.as_u64()?).ok()

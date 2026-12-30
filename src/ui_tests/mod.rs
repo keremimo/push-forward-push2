@@ -11,6 +11,7 @@ mod device;
 mod drums;
 mod edit;
 mod hang;
+mod key_steps;
 mod keys;
 mod mix;
 mod mixer;
@@ -24,6 +25,9 @@ mod repeat;
 mod session;
 mod setup;
 mod shelf;
+mod steps;
+mod steps_clip;
+mod steps_live;
 mod together;
 mod unused;
 mod user;
@@ -146,6 +150,8 @@ struct Bench {
     order: Vec<&'static str>,
     /// What Live was told is ours. It is no line of `on`: Live answers at once, and with the window.
     own: Value,
+    /// So often it was told of which notes to speak.
+    looks: usize,
     /// Live does not answer that.
     slow: bool,
     /// Tracks and scenes of the Set.
@@ -169,6 +175,7 @@ impl Bench {
             parts: vec![],
             order: vec![],
             own: json!({}),
+            looks: 0,
             slow: false,
             size: None,
         }
@@ -238,6 +245,11 @@ impl Bench {
             }
         }
         if let Some((id, set)) = own {
+            // it speaks of the notes again
+            self.looks += usize::from(
+                ["notes", "clip_id"].iter().any(|k| !set[*k].is_null())
+                    && !(set["notes"].is_null() && self.own["notes"].is_null()),
+            );
             for (k, v) in set.as_object().unwrap().iter().filter(|(k, _)| !["ns", "cmd"].contains(&k.as_str())) {
                 self.own[k] = v.clone();
             }

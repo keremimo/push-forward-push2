@@ -117,17 +117,19 @@ Press **Scale** to choose the root and the scale of the Set, and how the keys li
 - **Fixed**: the lowest pad is always near C. Off: it is the root.
 - **Rows**: from one row to the next it is a fourth, a third, or 8 pads (**Sequent**).
 
-**Layout** changes to chords of the scale. Each column is a step of the scale. The rows from below: chord, two inversions,
-seventh chord. The upper four rows are single notes.
+**Layout** goes through four layouts: keys, keys and [steps](#steps), steps, and chords of the scale. In the chords,
+each column is a step of the scale. The rows from below: chord, two inversions, seventh chord. The upper four rows are
+single notes.
 
 ### Drums
 
 **Layout** goes through three layouts:
 
-- 16 pads at the lower left, and the loop of the clip at the lower right. Each pad there is a bar. Hold one and tap another:
-  the loop goes from the first to the last. Tap one twice: only this bar.
+- 16 pads at the lower left, the [steps](#steps) of the picked pad in the upper half, and the loop of the clip at the lower
+  right. Each pad there is a bar. Tap one: the steps show this part, and stay there. Tap it again: they follow what plays.
+  Hold one and tap another: the loop goes from the first to the last. Tap one twice: only this bar.
 - 64 pads.
-- 16 pads, and 16 velocities of the picked pad.
+- 16 pads, 16 velocities of the picked pad, and its steps.
 
 | Hold | Tap a drum pad |
 |---|---|
@@ -139,6 +141,40 @@ seventh chord. The upper four rows are single notes.
 | **Duplicate** | Copies it to the pad that you tap next. What was there is replaced |
 
 A pad that is on solo is blue, a muted one is dark yellow.
+
+### Steps
+
+![The screen while a step is held: the notes, and four values](docs/steps.png)
+
+With steps you make a pattern without playing it. **Layout** goes to them. Time goes from left to right, then to the next row
+below.
+
+- Drums: the upper half is the picked pad.
+- Keys and steps: the upper half is the note or the chord that you hold, or played last.
+- Steps: each row is a note of the scale, with 8 steps. **Octave** moves the rows.
+
+| What | How |
+|---|---|
+| Set a note | Press an empty step. Press harder for a louder note. **Accent**: as loud as can be |
+| Remove it | Press the step shortly. Or hold **Delete** and press it |
+| Change it | Hold the step, turn one of the first four knobs: velocity, length (in steps), nudge, chance. Hold more steps to change them all |
+| Make it longer | Hold the step for a moment, then press a later empty one in the same row. The note ends after that one |
+| Mute it | Hold **Mute**, press the step. Again: it is back |
+| See its values | Hold **Select**, press the step. Nothing is removed |
+| Step length | The buttons on the right: 1/4 at the bottom, 1/32t at the top. While **Repeat** is on, they belong to Repeat. Triplets have six steps in a row |
+| Another part of the clip | **Shift** + arrow left or right. The steps stay there. The page buttons do the same, if the page on the screen does not need them (Mix and Devices do) |
+| Follow what plays | **Shift** + arrow up. **Shift** + arrow down: stay |
+
+The step that plays is green. A muted step is dark yellow. A dark step is the rest of a long note. The grey steps are the
+beats. Behind the end of the clip all is dark. **Double Loop** makes the clip longer.
+
+Is there no clip on the track? The first step makes one, in the slot that you picked or in the first empty one. It is one bar
+long, or as long as **Fixed Length** says. If Live plays and the track is silent, the new clip starts. If not, start it
+in Session.
+
+A note that you played by hand is shown at the nearest step. It stays exactly where it is until you nudge it. If a step has
+two notes, you change both. The Clip page shows the part on the pads as a white line below the notes. If you add or remove steps, each one
+is one **Undo**. A turn of a knob is one, too.
 
 While you play, the input of the track in Live is `Push 2 Pads`. After that, the track gets its old input back.
 
@@ -282,7 +318,7 @@ You can plug in the power supply at any time. The lights get bright a few second
 
 ## What it does not do
 
-- It has no step sequencer.
+- The slices of a Simpler have no steps.
 - An empty clip slot does nothing until you pick it with **Select**.
 - It shows the count-in, but cannot set it: Live does not let an add-on do that. Set it on the Push 3.
 

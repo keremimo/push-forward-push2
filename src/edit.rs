@@ -3,7 +3,8 @@
 use crate::ctx::{Ctx, LENGTHS, Switch};
 use crate::keys::{Button, Input};
 use crate::lights::{Lamps, RED, WHITE};
-use crate::pages::row::RowView;
+use crate::pads::steps;
+use crate::pages::{self, row::RowView};
 use crate::view::Body;
 use std::time::Duration;
 
@@ -12,8 +13,11 @@ const SHOW: Duration = Duration::from_millis(200);
 /// Quantize held: its page.
 const PAGE: Duration = Duration::from_millis(500);
 
-/// Before the page: a held button takes those at the screen.
+/// Before the page: a held button takes those at the screen, and a held step the knobs.
 pub fn first(ctx: &mut Ctx, i: Input) -> bool {
+    if steps::first(ctx, i) {
+        return true;
+    }
     match i {
         Input::Press(Button::Lower(n)) if ctx.held.with(Button::FixedLength) => {
             ctx.fix(true, n.into());
@@ -75,14 +79,15 @@ fn lengths(ctx: &Ctx) -> bool {
 
 /// In place of the page.
 pub fn body(ctx: &Ctx) -> Option<Body> {
-    lengths(ctx).then(|| {
+    let lengths = lengths(ctx).then(|| {
         Body::Row(RowView {
             title: "FIXED LENGTH".into(),
             line: "RECORD MAKES A NEW CLIP THIS LONG".into(),
             options: LENGTHS.iter().map(|l| l.0.into()).collect(),
             picked: ctx.fixed().then_some(ctx.length()),
         })
-    })
+    });
+    lengths.or_else(|| pages::steps::body(ctx))
 }
 
 /// Before pads and page: what they say of a button counts.

@@ -215,7 +215,7 @@ fn layouts_of_a_drum_rack() {
     let n = notes(&b);
     assert_eq!((n[0], n[3], n[4], n[8], n[63]), (Some(36), Some(39), Some(68), Some(40), Some(99)));
     b.press(Button::Layout);
-    assert_eq!(b.said(), "LAYOUT: 16 VELOCITIES");
+    assert_eq!(b.said(), "LAYOUT: 16 VELOCITIES AND STEPS");
     b.press(pad(2, 7)); // the hat
     let t = *b.table();
     assert_eq!((t.notes[4], t.notes[31], t.notes[32]), (Some(38), Some(38), None));
@@ -224,7 +224,7 @@ fn layouts_of_a_drum_rack() {
     b.press(pad(7, 7));
     assert_eq!(b.said(), "HAT");
     b.press(Button::Layout);
-    assert_eq!((b.said().as_str(), notes(&b)[4]), ("LAYOUT: 16 PADS AND LOOP", None));
+    assert_eq!((b.said().as_str(), notes(&b)[4]), ("LAYOUT: 16 PADS, STEPS AND LOOP", None));
 }
 
 #[test]
@@ -235,9 +235,9 @@ fn the_loop_area() {
     assert_eq!(b.said(), "NO CLIP");
     b.let_go(4, 4);
     b.topic("own.clip", clip());
-    // bars 1 to 4, from the upper left. 2 and 3 are in the loop
+    // bars 1 to 4, from the upper left. The steps show 1 and 2, and 2 and 3 are in the loop
     let bars: Vec<_> = (4..8).map(|c| b.pad(c, 4)).collect();
-    assert!(bars[0] == bars[3] && bars[1] == bars[2] && bars[0] != bars[1] && bars.iter().all(|b| *b > 0), "{bars:?}");
+    assert_eq!(bars, [dim(BLUE), dim(BLUE), dim(WHITE), dim(dim(WHITE))]);
     assert_eq!(b.pad(4, 5), 0);
     // one bar held, another one tapped
     b.press(pad(5, 4));
@@ -259,7 +259,7 @@ fn a_long_clip_and_one_with_other_bars() {
     let mut c = clip();
     (c["signature"], c["loop_start"], c["loop_end"], c["end"]) = (json!([3, 4]), json!(0.0), json!(3.0), json!(6.0));
     b.topic("own.clip", c.clone());
-    assert!(b.pad(4, 4) != b.pad(5, 4) && b.pad(5, 4) > 0 && b.pad(6, 4) == 0);
+    assert!(b.pad(4, 4) > 0 && b.pad(5, 4) > 0 && b.pad(6, 4) == 0);
     (c["signature"], c["end"]) = (json!([4, 4]), json!(128.0)); // 32 bars: two for each pad
     b.topic("own.clip", c);
     assert!(b.pad(7, 7) > 0);

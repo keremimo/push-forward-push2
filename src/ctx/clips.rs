@@ -50,6 +50,9 @@ pub(super) enum Edit {
     Quantize,
     ClearAutomation,
     RestoreAutomation,
+    /// The slot for the first step on this track, and its clip.
+    Room(u64),
+    Create(u64, Spot),
     /// Into an empty slot, as we thought.
     Record,
     Overdub,
@@ -76,7 +79,7 @@ pub(crate) struct Clips {
 }
 
 impl Ctx {
-    fn edit(&mut self, e: Edit, ns: &str, cmd: &str, more: Value) {
+    pub(super) fn edit(&mut self, e: Edit, ns: &str, cmd: &str, more: Value) {
         self.ask_as(Ask::Edit(e), ns, cmd, more);
     }
 
@@ -162,11 +165,7 @@ impl Ctx {
         if let (Pick::Slot(at), Some(track)) = (self.own.clip, self.track_id()) {
             // again before we saw the clip: that ends it
             let again = self.clips.before.replace(self.track().and_then(|t| t.clip)).is_some();
-            let scene = match at {
-                Spot::At(n, 0) => json!(n),
-                Spot::At(_, id) | Spot::Is(id) => json!(track_ref(id)),
-            };
-            let mut more = json!({"track": track_ref(track), "scene": scene, "length": self.fixed_beats()});
+            let mut more = json!({"track": track_ref(track), "scene": at.json(), "length": self.fixed_beats()});
             if !again {
                 more["only_empty"] = true.into(); // no overdub in a clip that we did not see
             }
@@ -189,10 +188,15 @@ impl Ctx {
         self.kept.number("fixed_length").checked_sub(1).filter(|n| *n < LENGTHS.len()).unwrap_or(LENGTH)
     }
 
+    /// Of the Set.
+    pub(super) fn beats_of_bar(&self) -> f64 {
+        Some(self.set.transport.bar).filter(|b| *b > 0.).unwrap_or(4.)
+    }
+
     /// 0: until Record is pressed again.
-    fn fixed_beats(&self) -> f64 {
+    pub(super) fn fixed_beats(&self) -> f64 {
         let (_, n, bars) = LENGTHS[self.length()];
-        let bar = Some(self.set.transport.bar).filter(|b| *b > 0.).unwrap_or(4.);
+        let bar = self.beats_of_bar();
         if !self.fixed() { 0. } else { n * if bars { bar } else { 1. } }
     }
 
@@ -333,10 +337,13 @@ impl Ctx {
 
     fn done(&mut self, e: Edit, data: &Value) {
         let scene = data["scene"].as_u64().map_or(0, |n| n as usize);
+        let spot = Spot::At(scene, data["scene_id"].as_u64().unwrap_or(0));
         let line = match e {
+            Edit::Room(track) => return self.found_room(track, spot),
+            Edit::Create(track, at) => return self.made_clip(track, at),
             Edit::New(track) if self.track_id() != Some(track) => return,
             Edit::New(_) => {
-                self.pick_spot(Spot::At(scene, data["scene_id"].as_u64().unwrap_or(0)));
+                self.pick_spot(spot);
                 format!("RECORD STARTS IN SCENE {}", scene + 1)
             }
             Edit::Copy => format!("THE COPY IS IN SCENE {}", scene + 1),
@@ -369,6 +376,7 @@ impl Ctx {
     fn not_done(&mut self, e: Edit, no: &Refused) {
         match e {
             Edit::Make(_) => self.clips.made = None,
+            Edit::Room(_) | Edit::Create(..) => self.steps.give_up(),
             Edit::Record => {
                 if no.code != "slot_taken" {
                     self.clips.before = None;
@@ -388,6 +396,7 @@ impl Ctx {
             "wrong_clip_kind" => "ONLY FOR MIDI CLIPS",
             "not_armed" if self.track().is_some_and(|t| t.kind == "midi") => "PRESS NOTE, OR ARM WITH SHIFT + RECORD",
             "not_armed" => "ARM WITH SHIFT + RECORD",
+            "slot_taken" if matches!(e, Edit::Create(..)) => "THERE IS A CLIP BY NOW: TRY AGAIN",
             "slot_taken" => "THERE IS A CLIP BY NOW: PRESS AGAIN FOR OVERDUB",
             "bad_pad" => "THE DRUM PAD IS EMPTY",
             "failed" => "LIVE COULD NOT DO IT",

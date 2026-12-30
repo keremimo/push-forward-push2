@@ -1,9 +1,9 @@
 //! A drum rack. 16 pads at the lower left, and beside them the loop of the own clip or 16 velocities. Or 64 pads. The
-//! upper half is free for steps.
+//! upper half are steps of the picked sound.
 
 use super::play::{self, DRUMS, Kind};
-use super::{Pads, bars, rack};
-use crate::ctx::{Ctx, EIGHT, News};
+use super::{Pads, bars, rack, steps};
+use crate::ctx::{Cell, Ctx, EIGHT, News};
 use crate::keys::{Button, Dir, Input};
 use crate::lights::{self, BLUE, GREEN, Lamps, WHITE, YELLOW};
 use crate::player::Score;
@@ -31,8 +31,8 @@ enum Area {
     Velocity(u8),
     /// Of the clip, from the upper left.
     Bar(usize),
-    /// For steps.
-    Free,
+    /// Of the picked pad: column, and row from the top.
+    Step(usize, usize),
 }
 
 /// The place in a layout of 64 pads, from the lower left: four in a row, 32 in the left half, then the right half.
@@ -61,7 +61,7 @@ impl Drums {
         let (col, row, from) = (i % EIGHT, i / EIGHT, self.first(ctx));
         match (row < 4, col < 4) {
             _ if DRUMS.is(ctx, "64") => Area::Drum(from + place(i) as u8),
-            (false, _) => Area::Free,
+            (false, _) => Area::Step(col, 7 - row),
             (_, true) => Area::Drum(from + (row * 4 + col) as u8),
             _ if DRUMS.is(ctx, "velocities") => Area::Velocity(((row * 4 + col - 3) * 8).min(127) as u8),
             _ => Area::Bar((3 - row) * 4 + col - 4),
@@ -77,7 +77,7 @@ impl Drums {
             match self.area(ctx, i) {
                 Area::Drum(note) => t.notes[i] = Some(note),
                 Area::Velocity(v) => (t.notes[i], t.fixed[i]) = (Some(self.picked(ctx)), v),
-                Area::Bar(_) | Area::Free => {}
+                Area::Bar(_) | Area::Step(..) => {}
             }
         }
         t
@@ -142,6 +142,11 @@ impl Drums {
     }
 }
 
+/// How many rows of steps there are. None: this layout is not on.
+pub fn step_rows(ctx: &Ctx) -> Option<usize> {
+    (play::kind(ctx) == Kind::Drums && !DRUMS.is(ctx, "64")).then_some(bars::STEP_ROWS)
+}
+
 /// The highest note at the lower left.
 fn last(ctx: &Ctx) -> u8 {
     if DRUMS.is(ctx, "64") { 64 } else { 112 }
@@ -168,7 +173,7 @@ impl Pads for Drums {
     }
 
     fn topics(&self) -> &'static [&'static str] {
-        &["own.play", "own.drums"]
+        &["own.play", "own.drums", "own.notes"]
     }
 
     fn open(&mut self, ctx: &mut Ctx) {
@@ -176,18 +181,23 @@ impl Pads for Drums {
     }
 
     fn news(&mut self, ctx: &mut Ctx, n: &News) -> bool {
+        steps::look(ctx);
         play::news(ctx, n)
     }
 
     fn tick(&mut self, ctx: &mut Ctx) {
         play::tick(ctx);
+        if let Some(rows) = step_rows(ctx) {
+            steps::tick(ctx, rows);
+        }
     }
 
     fn input(&mut self, ctx: &mut Ctx, i: Input) -> bool {
         match i {
-            Input::Pad { velocity: 0, .. } => {}
+            Input::Pad { col, row, velocity: 0 } => steps::release(ctx, col, row),
             Input::Pad { col, row, velocity } => {
-                play::hit(ctx, &self.table(ctx), col, row, velocity);
+                let t = self.table(ctx);
+                play::hit(ctx, &t, col, row, velocity);
                 match self.area(ctx, usize::from(7 - row) * EIGHT + usize::from(col)) {
                     Area::Drum(note) => self.drum(ctx, note),
                     Area::Bar(n) => {
@@ -198,7 +208,12 @@ impl Pads for Drums {
                         });
                         self.bars.tap(ctx, n, held);
                     }
-                    Area::Velocity(_) | Area::Free => {}
+                    Area::Step(c, r) => {
+                        let (p, pitches) = (steps::part(ctx, bars::STEP_ROWS), vec![self.picked(ctx)]);
+                        let cell = p.step(c, r).map(|n| Cell { pitches, n, beats: p.beats });
+                        steps::press(ctx, (col, row), cell, t.velocity(0, velocity));
+                    }
+                    Area::Velocity(_) => {}
                 }
             }
             Input::Press(Button::Octave(dir)) => {
@@ -206,7 +221,7 @@ impl Pads for Drums {
                 self.from = if dir == Dir::Up { (from + by).min(last(ctx)) } else { from.saturating_sub(by) };
                 ctx.kept.set("drum_pads", Some(self.from).filter(|f| *f != KICK));
             }
-            _ => return play::input(ctx, i),
+            _ => return step_rows(ctx).is_some_and(|rows| steps::input(ctx, i, rows)) || play::input(ctx, i),
         }
         true
     }
@@ -214,6 +229,8 @@ impl Pads for Drums {
     fn lamps(&self, ctx: &Ctx, l: &mut Lamps) {
         if ctx.plays().is_some() {
             let down = play::sounding(ctx);
+            let (shown, picked) = (steps::Shown::new(ctx, bars::STEP_ROWS), self.picked(ctx));
+            let color = rack::drum(ctx, picked).map_or(WHITE, |p| lights::clip(p.color));
             for i in 0..64 {
                 let light = match self.area(ctx, i) {
                     Area::Drum(note) if down.contains(&note) => GREEN,
@@ -222,7 +239,7 @@ impl Pads for Drums {
                     Area::Velocity(v) if v > 64 => lights::dim(WHITE),
                     Area::Velocity(_) => lights::dim(lights::dim(WHITE)),
                     Area::Bar(n) => bars::color(ctx, n),
-                    Area::Free => 0,
+                    Area::Step(c, r) => shown.color(shown.part.step(c, r), &[picked], color),
                 };
                 l.pad(i % 8, 7 - i / 8, light);
             }
@@ -230,6 +247,9 @@ impl Pads for Drums {
         l.can(Button::Octave(Dir::Down), self.first(ctx) > 0);
         l.can(Button::Octave(Dir::Up), self.first(ctx) < last(ctx));
         play::lamps(ctx, l);
+        if let Some(rows) = step_rows(ctx) {
+            steps::buttons(ctx, l, rows);
+        }
     }
 
     fn notes(&self, ctx: &Ctx) -> Option<Table> {

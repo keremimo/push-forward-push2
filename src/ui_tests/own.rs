@@ -65,8 +65,10 @@ fn a_page_can_ask_for_notes_and_for_a_larger_part_of_the_set() {
     assert_eq!(b.own["notes"], Value::Null);
     b.ui.ctx.look_at_notes(Some((0., 16.)));
     b.ui.ctx.look_at_set(Some((64, 64)));
-    b.on(Msg::Tick);
+    b.topic("tracks", tracks(12, 2));
     assert_eq!(b.own["notes"], json!({"from": 0.0, "to": 16.0}));
     assert_eq!(b.own["window"], json!({"track": 0, "scene": 0, "tracks": 64, "scenes": 64}));
+    b.on(Msg::Tick); // nobody asked again
+    assert_eq!(b.own["notes"], Value::Null);
     assert!(b.ui.ctx.set.window.slot(11, 9).unwrap().clip().is_some());
 }

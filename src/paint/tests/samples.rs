@@ -9,6 +9,7 @@ use crate::pages::clip::{ClipView, Tab as ClipTab};
 use crate::pages::device::{DeviceView, Tab};
 use crate::pages::mix::MixView;
 use crate::pages::row::RowView;
+use crate::pages::steps::StepsView;
 use crate::view::{Body, Knob, Name, View};
 
 pub const LONG: &str = "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW\
@@ -145,7 +146,20 @@ pub fn clip(audio: bool, launch: bool, text: &str) -> View {
         knobs,
         roll: (!launch).then(|| Roll { notes, picked: vec![], ..roll() }),
         marks: (0., 15.),
+        part: Some((0., 8.)),
         tracks: (0..8).map(|i| name(if text.is_empty() { "3-Audio" } else { text }, i)).collect(),
+    }))
+}
+
+/// While a step is held.
+pub fn steps(title: &str, texts: [&str; 4]) -> View {
+    let names = ["Velocity", "Length", "Nudge", "Chance"];
+    view(Body::Steps(StepsView {
+        title: title.into(),
+        place: "17.3.2".into(),
+        knobs: names.into_iter().zip(texts).map(|(n, t)| knob(n, t, 0.6)).collect(),
+        roll: Roll { from: 0., to: 8., ..roll() },
+        whole: (0., 32.),
     }))
 }
 

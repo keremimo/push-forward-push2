@@ -72,6 +72,11 @@ impl Playing {
 }
 
 impl Ctx {
+    /// The sound of this note, if the own track is a drum rack and has one there.
+    pub fn drum_name(&self, note: u8) -> Option<String> {
+        self.set.drums.get()?.pads.iter().find(|p| p.note == note && !p.name.is_empty()).map(|p| p.name.clone())
+    }
+
     /// The beat for notes that play by themselves: Live's, or one of our own while Live stands and pads are held.
     pub fn line(&self) -> Option<Line> {
         self.clock.line(self.now).or_else(|| {

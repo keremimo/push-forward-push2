@@ -203,6 +203,12 @@ pub fn scale(v: &Value) -> Option<Scale> {
     Some(Scale { root, name: text(&v["name"]), steps, in_key: yes(&v["mode"]) })
 }
 
+/// As Live writes it: 60 is C3.
+pub fn note_name(note: u8) -> String {
+    const NAMES: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+    format!("{}{}", NAMES[usize::from(note % 12)], i16::from(note / 12) - 2)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

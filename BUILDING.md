@@ -32,11 +32,13 @@ Return the value for a knob in `Page::knob`. Turning it, showing it large and se
 
 ## Ask Live
 
-- What Live says by itself is in `ctx.set`. For `own.device`, `own.play`, `own.notes` and `scale`, name the topic in `topics()`.
+- What Live says by itself is in `ctx.set`. For `own.device`, `own.play`, `own.notes`, `own.drums`, `own.slices` and `scale`, name the topic in `topics()`.
   `Told::Waiting` is not `Told::Nothing`: show "none" only for the second.
 - `ctx.ask("clip", "double", json!({"clip_id": id}))` sends a command. The number it returns comes back in `News::Answer`. If you do not
   take a "no", the screen says it.
 - Name tracks, clips, devices and parameters by `id` (`track_ref(id)`), never by place. The place can be another one by now.
+- Notes of the own clip: `ctx.look_at_notes(part)` in each `tick`, then `ctx.notes()`. Change them with `ctx.add_notes`,
+  `ctx.change_notes` and `ctx.remove_notes`. Each counts at once, and waits by itself for the number that Live gives a new note.
 - For edits of clips there are functions in `ctx/clips.rs`, for example `ctx.record()`. They also say what Live did.
 - Pick with `pick_track`, `pick_device`, `pick_clip`. The commands are in the PushHack documentation of PushForward.
 
@@ -53,9 +55,10 @@ table: notes that sound still end right. Notes that play by themselves (Repeat):
 set `quiet` in the table.
 
 What all modes of the button Note share is in `src/pads/play.rs`: Accent, Repeat, strip, pressure, pedals and arrows. A new
-layout, for example steps: a line in `KEYS` or `DRUMS` there, and in `Pads::fits` ask for it with `DRUMS.is(ctx, "steps")`. Put it
+layout: a line in `KEYS` or `DRUMS` there, and in `Pads::fits` ask for it with `DRUMS.is(ctx, "steps")`. Put it
 into `pads::all` before `Keys`, which always fits. Call `play::hit` for each pad that plays, then a held note ends right. Add
-the layout to `src/ui_tests/hang.rs`.
+the layout to `src/ui_tests/hang.rs`. Pads that are steps: `src/pads/steps.rs`, with `key_steps.rs` as the example. Test them
+with `Seq` in `src/ui_tests/steps_live.rs`, a made-up Live that keeps notes and answers late.
 
 ## Tests
 

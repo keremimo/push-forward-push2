@@ -4,12 +4,14 @@
 mod bars;
 pub mod chords;
 pub mod drums;
+pub mod key_steps;
 pub mod keys;
 pub mod play;
 mod rack;
 pub mod session;
 pub mod silent;
 pub mod slices;
+pub mod steps;
 mod tune;
 
 use crate::ctx::{Ctx, News};
@@ -69,6 +71,7 @@ pub fn all(ctx: &mut Ctx) -> Vec<Box<dyn Pads>> {
         Box::new(drums::Drums::new(ctx)),
         Box::new(slices::Slices::default()),
         Box::new(chords::Chords),
+        Box::new(key_steps::KeySteps),
         Box::new(keys::Keys), // the last one of Note: it always fits
     ]
 }

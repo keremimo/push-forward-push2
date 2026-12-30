@@ -8,8 +8,8 @@ use crate::lights::{self, Lamps, WHITE};
 use crate::player::{Cue, Score};
 use crate::ways::{self, Curve, MORE, PADS, Pressure, Strip, Table};
 
-/// Of Repeat, for the scene buttons from the top: name, beats, and if swing moves it.
-const GRIDS: [(&str, f64, bool); 8] = [
+/// Of Repeat and of steps, for the scene buttons from the top: name, beats, and if swing moves it.
+pub const GRIDS: [(&str, f64, bool); 8] = [
     ("1/32t", 1. / 12., false),
     ("1/32", 1. / 8., true),
     ("1/16t", 1. / 6., false),
@@ -19,7 +19,7 @@ const GRIDS: [(&str, f64, bool); 8] = [
     ("1/4t", 2. / 3., false),
     ("1/4", 1., false),
 ];
-const SIXTEENTH: usize = 3;
+pub const SIXTEENTH: usize = 3;
 /// A repeated note is so long, as a part of the way to the next one.
 const LENGTH: f64 = 0.9;
 
@@ -33,11 +33,13 @@ pub struct Layouts {
     all: &'static [(&'static str, &'static str)],
 }
 
-/// Layouts with steps are to come here: keys and steps, and steps.
-pub const KEYS: Layouts = Layouts { kept: "keys", all: &[("", "KEYS"), ("chords", "CHORDS")] };
-/// The upper half of the first and the last one is free for steps.
-pub const DRUMS: Layouts =
-    Layouts { kept: "drums", all: &[("", "16 PADS AND LOOP"), ("64", "64 PADS"), ("velocities", "16 VELOCITIES")] };
+pub const KEYS: Layouts =
+    Layouts { kept: "keys", all: &[("", "KEYS"), ("both", "KEYS AND STEPS"), ("steps", "STEPS"), ("chords", "CHORDS")] };
+/// The first and the last one have steps in the upper half.
+pub const DRUMS: Layouts = Layouts {
+    kept: "drums",
+    all: &[("", "16 PADS, STEPS AND LOOP"), ("64", "64 PADS"), ("velocities", "16 VELOCITIES AND STEPS")],
+};
 
 impl Layouts {
     pub fn is(&self, ctx: &Ctx, name: &str) -> bool {
@@ -51,6 +53,7 @@ impl Layouts {
     fn next(&self, ctx: &mut Ctx) {
         let (name, words) = self.all[(self.now(ctx) + 1) % self.all.len()];
         keep_text(ctx, self.kept, name);
+        ctx.steps.let_go();
         ctx.say(&format!("LAYOUT: {words}"));
     }
 }

@@ -11,6 +11,7 @@ pub mod quantize;
 pub mod row;
 pub mod scale;
 pub mod setup;
+pub mod steps;
 
 use crate::ctx::{Ctx, EIGHT, News, Switch, What};
 use crate::keys::{Button, Input};
