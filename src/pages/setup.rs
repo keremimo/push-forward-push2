@@ -36,7 +36,7 @@ const LISTS: [List; 8] = [
     list("Lights", "lights", LEVELS, 2),
     list("Screen", "screen", LEVELS, 2),
     list("Curve", "curve", &[("soft", "Soft"), ("even", "Even"), ("hard", "Hard")], 1),
-    list("Pads", "hit", &[("normal", "Normal"), ("less", "Harder"), ("least", "Hardest")], 0),
+    list("Sensitivity", "sensitivity", &[("normal", "Normal"), ("less", "Less"), ("least", "Least")], 0),
     list("Pressure", "pressure", &[("poly", "Each pad"), ("channel", "One"), ("off", "Off")], 0),
     list("Strip", "strip", &[("bend", "Bend"), ("mod", "Mod")], 0),
     list("Pedal 2", "pedal", &[("record", "Record"), ("nothing", "Nothing")], 0),

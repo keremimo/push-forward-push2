@@ -25,8 +25,7 @@ fn list(b: &Bench, name: &str) -> u8 {
     page(b).lists.lists.iter().position(|c| c.name == name).unwrap() as u8
 }
 
-const START: &str =
-    "Lights: Full, Screen: Full, Curve: Even, Pads: Normal, Pressure: Each pad, Strip: Bend, Pedal 2: Record, Keep apart: On";
+const START: &str = "Lights: Full, Screen: Full, Curve: Even, Sensitivity: Normal, Pressure: Each pad, Strip: Bend, Pedal 2: Record, Keep apart: On";
 
 #[test]
 fn all_start_values() {
@@ -50,7 +49,9 @@ fn only_what_was_changed_is_kept() {
     let words = ["curve", "pressure", "strip", "pedal", "apart", "lights"].map(|k| kept(&b, k));
     assert_eq!(words, ["hard", "channel", "mod", "nothing", "off", ""]);
     let mut b = Bench::new(b.saved.last().unwrap()).start();
-    assert!(picked(&b).contains("Curve: Hard, Pads: Normal, Pressure: One, Strip: Mod, Pedal 2: Nothing, Keep apart: Off"));
+    assert!(
+        picked(&b).contains("Curve: Hard, Sensitivity: Normal, Pressure: One, Strip: Mod, Pedal 2: Nothing, Keep apart: Off")
+    );
     let n = list(&b, "Curve");
     b.press(Button::Upper(n));
     assert!(b.saved.last().unwrap()["curve"].is_null()); // as at the start
@@ -67,7 +68,7 @@ fn lights_screen_and_pads_go_to_the_push_2_at_once() {
         let n = list(&b, name);
         b.press(Button::Upper(n));
     }
-    let n = list(&b, "Pads");
+    let n = list(&b, "Sensitivity");
     b.press(Input::Turn(Enc::N(n), 8));
     let want = Setup { lights: Level::Medium, screen: Level::Medium, pads: 2, user: false };
     assert_eq!(b.setups.last(), Some(&want));

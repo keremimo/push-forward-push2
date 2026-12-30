@@ -202,3 +202,18 @@ fn a_score_plays_on_lives_beat() {
     b.press(Button::Session);
     assert_eq!(b.parts.last().unwrap(), &Part::default());
 }
+
+/// Together with Delete it means automation. It must not also switch the recording of automation.
+#[test]
+fn automate_does_nothing_by_itself_while_delete_is_held() {
+    let heard = Rc::default();
+    let mut b = bench(Probe { heard: Rc::clone(&heard), ..Probe::default() });
+    b.press(Button::Convert);
+    b.press(Button::Delete);
+    take(&heard);
+    b.press(Button::Automate);
+    assert!(take(&heard).is_empty() && b.ui.ctx.held.is(Button::Automate));
+    b.release(Button::Delete);
+    b.press(Button::Automate);
+    assert!(take(&heard).contains(&Button::Automate.into()));
+}

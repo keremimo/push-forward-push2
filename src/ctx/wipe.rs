@@ -38,12 +38,12 @@ impl Ctx {
         let own = |id: u64| self.track().filter(|t| t.id == id);
         let master = self.set.tracks.master.as_ref().map_or(0, |m| m.id);
         let id = match what {
-            What::Tempo => None,
             What::Param(id) => Some(id),
             What::Master => own(master)?.volume.as_ref().map(|p| p.id),
             What::Volume(t) => own(t)?.volume.as_ref().map(|p| p.id),
             What::Pan(t) => own(t)?.pan.as_ref().map(|p| p.id),
             What::Send(t, i) => own(t)?.sends.iter().find(|s| s.index == i).map(|p| p.id),
+            _ => None,
         };
         id.filter(|id| *id != 0)
     }
@@ -51,13 +51,13 @@ impl Ctx {
     fn reset(&mut self, what: What, p: &Param) {
         let mixer = |track: String, what: String| ("track", "reset", json!({"track": track, "what": what}));
         let (ns, cmd, more) = match what {
-            What::Tempo => return self.say("THE TEMPO HAS NO START VALUE"),
             What::Param(_) if p.default.is_none() => return self.say("A LIST HAS NO START VALUE"),
             What::Param(id) => ("device", "reset_param", json!({"param_id": id})),
             What::Master => mixer("master".into(), "volume".into()),
             What::Volume(t) => mixer(track_ref(t), "volume".into()),
             What::Pan(t) => mixer(track_ref(t), "pan".into()),
             What::Send(t, i) => mixer(track_ref(t), format!("send:{i}")),
+            _ => return self.say("THIS HAS NO START VALUE"),
         };
         self.turns.retain(|w| w != what); // what the hand did before counts no more
         self.ask_as(Ask::Reset(what), ns, cmd, more);

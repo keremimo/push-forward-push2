@@ -83,7 +83,7 @@ fn what_has_no_start_value_says_so() {
     let mut b = with(json!({"default": null, "quantized": true}));
     b.press(Button::Delete);
     assert_eq!((b.press(KNOB), said(&b)), (vec![], "A LIST HAS NO START VALUE"));
-    assert_eq!((b.press(Input::Turn(Enc::Tempo, 1)), said(&b)), (vec![], "THE TEMPO HAS NO START VALUE"));
+    assert_eq!((b.press(Input::Turn(Enc::Tempo, 1)), said(&b)), (vec![], "THIS HAS NO START VALUE"));
     let mut b = Bench::following();
     b.topic("own.device", Value::Null);
     b.press(Button::Delete);

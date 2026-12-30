@@ -186,6 +186,9 @@ impl Ui {
 
     /// Page, pads, and then the rest. True: somebody took it.
     fn pass(&mut self, i: Input) -> bool {
+        if i == Input::Press(Button::Automate) && self.ctx.held.is(Button::Delete) {
+            return true; // Delete, Automate and a knob: see `Ctx::wipe`
+        }
         let of_pads =
             matches!(i, Input::Pad { .. } | Input::Pressure { .. } | Input::PressureAll(_) | Input::Press(Button::Scene(_)));
         (!of_pads && self.pages[self.page].input(&mut self.ctx, i)) || self.pads[self.pad].input(&mut self.ctx, i) || self.rest(i)
