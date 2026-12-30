@@ -6,5 +6,6 @@ pub mod lights;
 pub mod model;
 pub mod paint;
 pub mod plug;
+pub mod power;
 pub mod turn;
 pub mod ui;

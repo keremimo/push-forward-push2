@@ -11,6 +11,7 @@ use push2::keys::{self, Input};
 use push2::lights::{Light, Lights};
 use push2::paint::paint;
 use push2::plug::{Change, Plug};
+use push2::power::{ASK, Power, limits, power};
 use push2::ui::{Msg, Out, Ui, View};
 use serde_json::Value;
 use std::net::SocketAddr;
@@ -25,6 +26,8 @@ const PORT: &str = "Ableton Push 2 Live Port";
 const TICK: Duration = Duration::from_millis(25);
 /// Between two looks for a Push 2.
 const LOOK: Duration = Duration::from_secs(1);
+/// Between two questions about its power: the supply can be plugged in at any time.
+const POWER: Duration = Duration::from_secs(5);
 /// Before the next try to reach Live, and between two times that the settings are written.
 const LIVE_PAUSE: Duration = Duration::from_secs(2);
 const SAVE_PAUSE: Duration = Duration::from_secs(1);
@@ -33,8 +36,11 @@ enum News {
     /// USB, and its MIDI port.
     Seen(Option<PathBuf>, Option<Addr>),
     Live(LiveMsg),
-    /// From the listener with this number.
+    /// The listener with this number is connected.
+    Listens(u64),
+    /// From this one.
     Input(u64, Input),
+    Power(u64, Power),
     /// The kernel lost events, the end of a press can be among them.
     Holes(u64),
     End,
@@ -115,6 +121,9 @@ fn main() {
         lights: None,
         lit: None,
         view: None,
+        power: Power::Usb,
+        asked: Instant::now(),
+        dark: false,
         canvas: Canvas::new(FRAME_W, FRAME_H),
         start: Instant::now(),
     }
@@ -165,8 +174,9 @@ impl Ear {
             let mut connected = false;
             push_midi::listen(&settled, me, Source::Named { name: PORT, or: None }, &theirs, |got| {
                 let news = match got {
-                    // the first time all is new anyway
-                    Got::Connected { .. } => std::mem::replace(&mut connected, true).then_some(News::Holes(n)),
+                    Got::Connected { .. } if std::mem::replace(&mut connected, true) => Some(News::Holes(n)),
+                    Got::Connected { .. } => Some(News::Listens(n)),
+                    Got::Event(Event::SysEx { bytes, .. }) => power(bytes).map(|p| News::Power(n, p)),
                     Got::Event(e) => hear(e).map(|i| News::Input(n, i)),
                     Got::Lost => None,
                 };
@@ -207,6 +217,9 @@ struct Program {
     lit: Option<Lights>,
     /// Not drawn yet.
     view: Option<View>,
+    power: Power,
+    asked: Instant,
+    dark: bool,
     canvas: Canvas,
     start: Instant,
 }
@@ -239,6 +252,14 @@ impl Program {
         match news {
             News::Live(m) => self.tell(Msg::Live(m)),
             News::Input(ear, i) if ear == self.ears => self.tell(Msg::Input(i)),
+            News::Listens(ear) if ear == self.ears => self.ask_power(),
+            News::Power(ear, p) if ear == self.ears => {
+                if self.power != p {
+                    self.power = p;
+                    self.limit();
+                }
+                self.tell(Msg::Power(p));
+            }
             News::Holes(ear) if ear == self.ears => {
                 self.tell(Msg::Unplugged);
                 self.tell(Msg::Plugged);
@@ -247,7 +268,7 @@ impl Program {
                 // gone and back since the last look: both at once
                 while self.look(device.clone(), port) == Change::Unplugged {}
             }
-            News::Input(..) | News::Holes(_) | News::End => {} // of an old listener
+            News::Listens(_) | News::Input(..) | News::Power(..) | News::Holes(_) | News::End => {} // of an old listener
         }
     }
 
@@ -262,6 +283,8 @@ impl Program {
                 self.ears += 1;
                 self.ear =
                     Ear::new(self.ears, self.settled.clone(), self.tx.clone()).inspect_err(|e| eprintln!("no buttons: {e}")).ok();
+                self.power = Power::Usb; // until it says more. First the limits, then the lights
+                self.limit();
                 self.tell(Msg::Plugged);
             }
             Change::Unplugged => {
@@ -285,8 +308,31 @@ impl Program {
         }
     }
 
+    fn sysex(&self, bytes: &[u8]) {
+        if let (Some(to), Some(lamps)) = (self.port, &self.lamps) {
+            let _ = lamps.sysex(to, bytes);
+        }
+    }
+
+    fn limit(&self) {
+        limits(self.power).iter().for_each(|m| self.sysex(m));
+    }
+
+    fn ask_power(&mut self) {
+        self.asked = Instant::now();
+        self.sysex(&ASK);
+    }
+
     /// The newest picture and lights, at most once in a tick.
     fn show(&mut self) {
+        if self.asked.elapsed() >= POWER {
+            self.ask_power();
+        }
+        let dark = self.plug.dark(self.start.elapsed());
+        if self.dark != dark {
+            self.dark = dark;
+            self.tell(Msg::Dark(dark));
+        }
         if let (Some(screen), Some(v)) = (self.plug.screen(), self.view.take()) {
             paint(&mut self.canvas, &v);
             let mut f = new_frame();
@@ -294,7 +340,7 @@ impl Program {
             screen.show(&f);
         }
         let Some(want) = &self.lights else { return };
-        let want = if self.plug.dark(self.start.elapsed()) { want.off() } else { want.clone() };
+        let want = if dark { want.off() } else { want.clone() };
         self.light(want);
     }
 

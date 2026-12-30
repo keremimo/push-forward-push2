@@ -2,8 +2,9 @@
 //! sent comes out.
 
 use crate::keys::{Dir, Input};
-use crate::lights::{self, BLUE, GREEN, Lamp, Lights, RED, WHITE, YELLOW, lamp};
+use crate::lights::{self, BLUE, GREEN, Lamp, Lights, RED, WHITE, YELLOW};
 use crate::model::{self, Grid, Param, Play, Track, Transport};
+use crate::power::Power;
 use crate::turn::Turns;
 use push_app::LiveMsg;
 use push_app::script::{Heard, Refused, Script, State, ToLive};
@@ -23,6 +24,8 @@ const BLINK: u128 = 125;
 /// Between two questions about the devices of a track, and about the values of a locked device.
 const LIST: Duration = Duration::from_secs(1);
 const VALUES: Duration = Duration::from_millis(500);
+/// So long the screen says that the lights are dim.
+const NOTE: Duration = Duration::from_secs(5);
 
 pub enum Msg {
     /// Also after buttons may have been lost: all is sent again.
@@ -30,6 +33,10 @@ pub enum Msg {
     Unplugged,
     Input(Input),
     Live(LiveMsg),
+    /// The Push 2 said where its power comes from.
+    Power(Power),
+    /// Its lights are off, because they took too much power.
+    Dark(bool),
     /// Each 25 ms, only while a Push 2 is there.
     Tick,
 }
@@ -57,6 +64,8 @@ pub struct View {
     pub scene: usize,
     /// The Set goes on, but Live does not tell us of it.
     pub more: bool,
+    /// About the Push 2 itself.
+    pub note: Option<&'static str>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -261,6 +270,9 @@ pub struct Ui {
     held: Held,
     script: Script,
     set: Set,
+    /// And since when.
+    power: Option<(Power, Duration)>,
+    dark: bool,
     target: Target,
     shown: Shown,
     /// The devices of a track, and which track.
@@ -288,6 +300,8 @@ impl Ui {
             held: Held::default(),
             script: Script::new(NEEDS),
             set: Set::default(),
+            power: None,
+            dark: false,
             target: Target::Follow,
             shown: Shown::default(),
             devices: None,
@@ -311,8 +325,15 @@ impl Ui {
             Msg::Unplugged => {
                 self.plugged = false;
                 self.held = Held::default();
+                self.power = None;
                 self.forget();
             }
+            Msg::Power(p) => {
+                if self.power.is_none_or(|(old, _)| old != p) {
+                    self.power = Some((p, now));
+                }
+            }
+            Msg::Dark(on) => self.dark = on,
             Msg::Input(i) if self.plugged => self.input(i),
             Msg::Input(_) => {}
             Msg::Live(m) => self.hear(m),
@@ -784,6 +805,11 @@ impl Ui {
             master: self.knob(What::Master),
             tempo: self.turns.shown(What::Tempo, self.set.transport.tempo, self.now),
             scene: self.kept.scene,
+            note: match self.power {
+                _ if self.dark => Some("LIGHTS OFF: PLUG IN ITS POWER SUPPLY"),
+                Some((Power::Usb, at)) if self.now < at + NOTE => Some("DIM: USB POWER ONLY"),
+                _ => None,
+            },
             more: g.more && (self.kept.track + EIGHT >= g.tracks || self.kept.scene + EIGHT >= g.scenes),
         }
     }
@@ -872,6 +898,8 @@ impl Ui {
         let (g, t, k, held) = (&self.set.grid, &self.set.transport, &self.kept, &self.held);
         let on = |on: bool| if on { Lamp::On } else { Lamp::Low };
         let can = |can: bool| if can { Lamp::Low } else { Lamp::Off };
+        let power = self.power.map_or(Power::Usb, |p| p.0); // until we know: the careful one
+        let lamp = |cc, on, color| lights::lamp(cc, on, color, power);
         let mut all = vec![
             lamp(b::CC_SHIFT, on(held.shift), WHITE),
             lamp(b::CC_STOP_CLIPS, on(held.stop), RED),

@@ -1,5 +1,6 @@
 //! Which light has which colour.
 
+use crate::power::Power;
 use push_draw::{Rgba, palette};
 use push_map::Model;
 use push_map::buttons::PAD_NOTE_MIN;
@@ -43,8 +44,12 @@ pub enum Lamp {
 }
 
 /// White buttons, how bright: can be pressed, is on.
-const LOW: u8 = 14;
-const FULL: u8 = 127;
+fn white(p: Power) -> (u8, u8) {
+    match p {
+        Power::Own => (14, 127),
+        Power::Usb => (6, 40),
+    }
+}
 
 pub const RED: u8 = 127;
 pub const GREEN: u8 = 126;
@@ -85,13 +90,14 @@ pub fn dim(n: u8) -> u8 {
 }
 
 /// The light of a button. `color` is only for those that have one on a Push 2.
-pub fn lamp(cc: u8, lamp: Lamp, color: u8) -> (u8, u8) {
+pub fn lamp(cc: u8, lamp: Lamp, color: u8, power: Power) -> (u8, u8) {
+    let (low, full) = white(power);
     let value = match (lamp, Model::Push2.is_rgb(cc)) {
         (Lamp::Off, _) => 0,
         (Lamp::Low, true) => dim(color),
         (Lamp::On, true) => color,
-        (Lamp::Low, false) => LOW,
-        (Lamp::On, false) => FULL,
+        (Lamp::Low, false) => low,
+        (Lamp::On, false) => full,
     };
     (cc, value)
 }
@@ -143,11 +149,13 @@ mod tests {
 
     #[test]
     fn a_white_button_gets_how_bright_and_a_coloured_one_a_colour() {
-        assert_eq!(lamp(9, Lamp::Off, 1), (9, 0));
-        assert_eq!(lamp(9, Lamp::Low, 1), (9, 14));
-        assert_eq!(lamp(9, Lamp::On, 1), (9, 127));
-        assert_eq!(lamp(60, Lamp::On, 7), (60, 7)); // Mute has colours on a Push 2
-        assert_eq!(lamp(60, Lamp::Low, 7), (60, dim(7)));
-        assert_eq!(lamp(60, Lamp::Off, 7), (60, 0));
+        assert_eq!(lamp(9, Lamp::Off, 1, Power::Own), (9, 0));
+        assert_eq!(lamp(9, Lamp::Low, 1, Power::Own), (9, 14));
+        assert_eq!(lamp(9, Lamp::On, 1, Power::Own), (9, 127));
+        assert_eq!(lamp(9, Lamp::Low, 1, Power::Usb), (9, 6));
+        assert_eq!(lamp(9, Lamp::On, 1, Power::Usb), (9, 40));
+        assert_eq!(lamp(60, Lamp::On, 7, Power::Usb), (60, 7)); // Mute has colours on a Push 2
+        assert_eq!(lamp(60, Lamp::Low, 7, Power::Own), (60, dim(7)));
+        assert_eq!(lamp(60, Lamp::Off, 7, Power::Own), (60, 0));
     }
 }

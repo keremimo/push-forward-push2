@@ -13,7 +13,7 @@ fn knob(name: &str, text: &str, at: f64) -> Knob {
 }
 
 fn view(body: Body) -> View {
-    View { body, master: Some(knob("", "-3.2 dB", 0.7)), tempo: 120., scene: 0, more: true }
+    View { body, master: Some(knob("", "-3.2 dB", 0.7)), tempo: 120., scene: 0, more: true, note: None }
 }
 
 fn mix(columns: usize, text: &str) -> View {
@@ -93,6 +93,14 @@ fn odd_values_do_not_stop_it() {
 }
 
 #[test]
+fn a_note_can_be_seen_on_each_page() {
+    for page in [mix(8, "x"), device(8, "x"), view(Body::Say("LIVE IS NOT THERE"))] {
+        let note = View { note: Some("LIGHTS OFF: PLUG IN ITS POWER SUPPLY"), ..page.clone() };
+        assert!(draw(&note).pixels() != draw(&page).pixels());
+    }
+}
+
+#[test]
 fn what_is_picked_and_what_is_turned_can_be_seen() {
     let base = mix(8, "1-Serum 2");
     let changed = |f: fn(&mut MixView)| {
@@ -121,6 +129,7 @@ fn pages() {
         ("device", device(8, "Filter 1 Freq")),
         ("device-long", device(8, LONG)),
         ("device-none", device(0, "")),
+        ("note", View { note: Some("LIGHTS OFF: PLUG IN ITS POWER SUPPLY"), ..device(8, "Cutoff") }),
         ("away", view(Body::Say("LIVE IS NOT THERE"))),
         ("old", view(Body::Say("UPDATE PUSHFORWARD, THEN RESTART LIVE"))),
     ] {

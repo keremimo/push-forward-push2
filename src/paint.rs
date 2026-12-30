@@ -93,6 +93,9 @@ pub fn paint(c: &mut Canvas, v: &View) {
     match &v.body {
         Body::Say(s) => {
             say(&mut p, s);
+            if let Some(note) = v.note {
+                text::draw(p.0, (W - text::width(note)) / 2, STATUS, note, AMBER);
+            }
             return;
         }
         Body::Mix(m) => mixer(&mut p, m),
@@ -119,6 +122,9 @@ fn about(p: &mut Pen, v: &View) {
         p.left(COLUMN + 6, STATUS, &format!("MASTER {}", m.text), 16, DIM);
     }
     p.left(2 * COLUMN + 6, STATUS, &format!("SCENES {}-{}", v.scene + 1, v.scene + 8), 15, DIM);
+    if let Some(note) = v.note {
+        p.left(570, STATUS, note, 38, AMBER); // up to MORE IN LIVE
+    }
     if v.more {
         p.left(7 * COLUMN + 6, STATUS, "MORE IN LIVE", 15, AMBER);
     }
