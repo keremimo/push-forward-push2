@@ -2,14 +2,14 @@
 
 use super::*;
 
-fn mix(b: &Bench) -> &MixView {
+pub(super) fn mix(b: &Bench) -> &MixView {
     match &b.view.as_ref().unwrap().body {
         Body::Mix(m) => m,
         other => panic!("{other:?}"),
     }
 }
 
-fn set_track(track: usize, more: Value) -> Value {
+pub(super) fn set_track(track: usize, more: Value) -> Value {
     let mut v = json!({"ns": "track", "cmd": "set", "track": format!("id:{}", TRACK + track)});
     v.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
     v
@@ -18,7 +18,7 @@ fn set_track(track: usize, more: Value) -> Value {
 #[test]
 fn upper_buttons_choose_what_the_knobs_do() {
     let mut b = Bench::ready();
-    assert_eq!((mix(&b).modes.join(" "), mix(&b).mode), ("Volume Pan Send A Send B".into(), 0));
+    assert_eq!((mix(&b).modes.join(" "), mix(&b).mode), ("Volume Pan Send A Send B".into(), Some(0)));
     for _ in 0..3 {
         b.press(Button::Arrow(Dir::Right));
     }
@@ -29,15 +29,15 @@ fn upper_buttons_choose_what_the_knobs_do() {
     b.press(Button::Upper(3));
     assert_eq!(b.press(k(2)), [set_track(6, json!({"turn": true, "send": {"index": 1, "value": 0.51}}))]);
     b.press(Button::Upper(4)); // nothing there
-    assert_eq!(mix(&b).mode, 3);
+    assert_eq!(mix(&b).mode, Some(3));
     b.topic("tracks", tracks(12, 1));
-    assert_eq!(mix(&b).mode, 0);
+    assert_eq!(mix(&b).mode, Some(0));
 }
 
 #[test]
 fn a_turned_knob_shows_its_value_before_live_says_it() {
     let mut b = Bench::ready();
-    let knob = |b: &Bench| mix(b).columns[0].knob.clone().unwrap();
+    let knob = |b: &Bench| mix(b).knobs[0].clone().unwrap();
     assert_eq!(knob(&b).text, "live says");
     let sent = b.press_all(Input::Turn(Enc::N(0), 10));
     assert_eq!((knob(&b).at, knob(&b).text.as_str()), (0.9, "2.0 dB"));
@@ -62,8 +62,8 @@ fn a_track_without_a_mixer_has_no_knob() {
     b.topic("tracks", v);
     b.size = Some((3, 8));
     b.send_window();
-    assert_eq!(mix(&b).columns.len(), 3);
-    assert_eq!(mix(&b).columns[1].knob, None);
+    assert_eq!(mix(&b).tracks.len(), 3);
+    assert_eq!(mix(&b).knobs[1], None);
     for n in [1, 3, 7] {
         assert_eq!(b.press(Input::Turn(Enc::N(n), 1)), [] as [Value; 0]);
     }
@@ -81,9 +81,9 @@ fn lower_buttons_mute_solo_or_pick() {
     assert_eq!(b.press(Button::Lower(0)), [set_track(1, json!({"solo": true}))]);
     b.release(Button::Solo);
     assert_eq!(b.press(Button::Lower(2)), [] as [Value; 0]);
-    let picked: Vec<_> = mix(&b).columns.iter().map(|c| c.track.picked).collect();
+    let picked: Vec<_> = mix(&b).tracks.iter().map(|t| t.picked).collect();
     assert_eq!(picked, [false, false, true, false, false, false, false, false]);
-    let muted: Vec<_> = mix(&b).columns.iter().map(|c| c.track.mute).collect();
+    let muted: Vec<_> = mix(&b).tracks.iter().map(|t| t.mute).collect();
     assert_eq!(muted[..3], [false, false, true]); // at once
     b.set(2, 1);
     b.press(Button::Mute);
@@ -94,7 +94,7 @@ fn lower_buttons_mute_solo_or_pick() {
 fn the_track_of_the_push_3_is_marked_until_one_is_picked() {
     let mut b = Bench::ready();
     b.topic("tracks", selected(4));
-    let picked = |b: &Bench| mix(b).columns.iter().position(|c| c.track.picked);
+    let picked = |b: &Bench| mix(b).tracks.iter().position(|t| t.picked);
     assert_eq!(picked(&b), Some(4));
     b.press(Button::Lower(1));
     b.topic("tracks", selected(4));
@@ -120,7 +120,7 @@ fn a_knob_goes_on_from_the_value_that_live_took() {
         assert_eq!(sent[0].1[key], second, "{i:?}");
         b.answer(sent[0].0, json!({"changed": ["volume"]}));
     }
-    let words = &mix(&b).columns[0].knob.as_ref().unwrap().text;
+    let words = &mix(&b).knobs[0].as_ref().unwrap().text;
     assert_eq!(words, "6.0 dB");
 }
 
@@ -130,7 +130,7 @@ fn a_value_that_live_refused_is_not_kept() {
     let sent = b.press_all(Input::Turn(Enc::N(0), 20));
     b.live(error(sent[0].0, "bad_track"));
     b.wait(1000);
-    assert_eq!(mix(&b).columns[0].knob.as_ref().unwrap().text, "live says");
+    assert_eq!(mix(&b).knobs[0].as_ref().unwrap().text, "live says");
 }
 
 #[test]
@@ -138,16 +138,16 @@ fn two_fast_presses_are_on_and_off() {
     let mut b = Bench::ready();
     b.press(Button::Mute);
     let on = b.press_all(Button::Lower(0));
-    assert!(mix(&b).columns[0].track.mute); // shown before Live says it
+    assert!(mix(&b).tracks[0].mute); // shown before Live says it
     let off = b.press_all(Button::Lower(0));
     assert_eq!((&on[0].1["mute"], &off[0].1["mute"]), (&json!(true), &json!(false)));
     // what Live said before it had the press does not count
     let on = b.press_all(Button::Lower(0));
     b.topic("tracks", tracks(12, 2));
-    assert!(mix(&b).columns[0].track.mute);
+    assert!(mix(&b).tracks[0].mute);
     b.answer(on[0].0, json!({"changed": ["mute"]}));
     b.topic("tracks", tracks(12, 2));
-    assert!(!mix(&b).columns[0].track.mute);
+    assert!(!mix(&b).tracks[0].mute);
     b.release(Button::Mute);
     b.press(Button::Solo);
     assert_eq!(b.press(Button::Lower(1))[0]["solo"], true);
@@ -167,5 +167,5 @@ fn a_press_that_live_refused_is_taken_back() {
     b.press(Button::Mute);
     let on = b.press_all(Button::Lower(0));
     b.live(error(on[0].0, "bad_track"));
-    assert!(!mix(&b).columns[0].track.mute);
+    assert!(!mix(&b).tracks[0].mute);
 }

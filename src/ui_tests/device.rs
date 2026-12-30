@@ -3,47 +3,51 @@
 use super::*;
 use crate::pages::device::DeviceView;
 
-const DEVICES: [&str; 3] = ["Serum 2", "EQ Eight", "Reverb"];
+pub(super) const DEVICES: [&str; 3] = ["Serum 2", "EQ Eight", "Reverb"];
 
 /// Live's number of a device, and of its parameters.
-fn number(track: usize, device: usize) -> usize {
+pub(super) const fn number(track: usize, device: usize) -> usize {
     2000 + track * 10 + device
 }
 
-fn param(device: usize, i: usize) -> Value {
+pub(super) fn param(device: usize, i: usize) -> Value {
     json!({"id": device * 100 + i, "i": i, "name": if i == 0 { "Device On".into() } else { format!("P{i}") }, "v": 0.5,
            "min": 0.0, "max": 1.0, "display": format!("{i} %"), "quantized": false, "enabled": true})
 }
 
-fn device(track: usize, device: usize, name: &str, params: usize) -> Value {
+pub(super) fn device(track: usize, device: usize, name: &str, params: usize) -> Value {
     let id = number(track, device);
     json!({"id": id, "track": track, "index": device, "name": name, "path": [],
            "params": (0..params).map(|i| param(id, i)).collect::<Vec<_>>()})
 }
 
-fn own_track(track: usize, names: &[&str]) -> Value {
+pub(super) fn own_track(track: usize, names: &[&str]) -> Value {
     let device = |(i, n): (usize, &&str)| json!({"id": number(track, i), "name": n, "on": true});
     json!({"id": TRACK + track, "name": "x", "color": RED, "devices": names.iter().enumerate().map(device).collect::<Vec<_>>()})
 }
 
-fn page(b: &Bench) -> &DeviceView {
+pub(super) fn page(b: &Bench) -> &DeviceView {
     match &b.view.as_ref().unwrap().body {
         Body::Device(d) => d,
         other => panic!("{other:?}"),
     }
 }
 
-fn knobs(b: &Bench) -> String {
+fn names(p: &DeviceView) -> String {
+    p.row.iter().map(|t| t.name.as_str()).collect::<Vec<_>>().join(",")
+}
+
+pub(super) fn knobs(b: &Bench) -> String {
     page(b).knobs.iter().map(|k| k.name.as_str()).collect::<Vec<_>>().join(" ")
 }
 
-fn turn(device: usize, i: usize, v: f64) -> Value {
+pub(super) fn turn(device: usize, i: usize, v: f64) -> Value {
     json!({"ns": "device", "cmd": "set_param", "param_id": device * 100 + i, "value": v, "turn": true})
 }
 
 impl Bench {
     /// The Device page, with the first device of track 0 selected on the Push 3.
-    fn following() -> Self {
+    pub(super) fn following() -> Self {
         let mut b = Self::ready();
         b.topic("tracks", selected(0));
         assert_eq!(b.press(Button::Device), [json!({"cmd": "subscribe", "topics": ["own.device"]})]);
@@ -54,7 +58,7 @@ impl Bench {
     }
 
     /// Device 1 of track 0, picked here. Live did not tell us of it yet.
-    fn locked() -> Self {
+    pub(super) fn locked() -> Self {
         let mut b = Self::following();
         assert_eq!(b.press(Button::Upper(1)), [] as [Value; 0]);
         assert_eq!((&b.own["track"], &b.own["device_id"]), (&json!("id:100"), &json!(2001)));
@@ -66,7 +70,7 @@ impl Bench {
 fn the_device_page_follows_the_push_3() {
     let mut b = Bench::following();
     let p = page(&b);
-    assert_eq!((p.devices.join(","), p.picked, p.locked), (DEVICES.join(","), Some(0), false));
+    assert_eq!((names(p), p.picked, p.locked), (DEVICES.join(","), Some(0), false));
     assert_eq!((p.bank, p.banks), (0, 3)); // 19 without "Device On"
     assert_eq!(knobs(&b), "P1 P2 P3 P4 P5 P6 P7 P8");
     assert_eq!(b.press(Input::Turn(Enc::N(2), 2)), [turn(2000, 3, 0.51)]);
@@ -80,16 +84,16 @@ fn the_device_page_follows_the_push_3() {
 fn the_names_of_the_devices_come_with_the_track() {
     let mut b = Bench::following();
     b.topic("own.track", own_track(0, &["Other"]));
-    assert_eq!(page(&b).devices, ["Other"]);
+    assert_eq!(names(page(&b)), "Other");
     b.topic("own.track", own_track(3, &["Drums"]));
-    assert_eq!(page(&b).devices, ["Drums"]);
+    assert_eq!(names(page(&b)), "Drums");
     // picked here: not those of the track before, also when Live says them late
     b.press(Button::Lower(1));
-    assert!(page(&b).devices.is_empty());
+    assert!(page(&b).row.is_empty());
     b.topic("own.track", own_track(3, &["Drums"]));
-    assert!(page(&b).devices.is_empty());
+    assert!(page(&b).row.is_empty());
     b.topic("own.track", own_track(1, &["Bass"]));
-    assert_eq!(page(&b).devices, ["Bass"]);
+    assert_eq!(names(page(&b)), "Bass");
 }
 
 #[test]
@@ -183,7 +187,8 @@ fn devices_in_racks_and_on_returns_are_there() {
     inner["parent"] = json!({"device_id": number(0, 2), "chain_id": 9});
     b.topic("own.device", inner);
     let p = page(&b);
-    assert_eq!((p.none, p.picked, knobs(&b).as_str()), (None, Some(2), "P1 P2 P3 P4")); // the rack it is in
+    assert_eq!((p.none, names(p).as_str(), knobs(&b).as_str()), (None, "< BACK", "P1 P2 P3 P4"));
+    assert_eq!(p.path, ["x", "Reverb", "Chain 1", "Simpler"]);
     assert_eq!(b.press(Input::Turn(Enc::N(0), 2)), [turn(number(0, 7), 1, 0.51)]);
     b.topic("own.device", device(30, 0, "Reverb", 3)); // a return track
     assert_eq!((page(&b).none, knobs(&b).as_str()), (None, "P1 P2"));

@@ -14,7 +14,7 @@ use push2::lights::{Light, Lights};
 use push2::paint::paint;
 use push2::player::{self, Part};
 use push2::plug::{Change, Plug};
-use push2::power::{ASK, Power, limits, modes, power};
+use push2::power::{ASK, Power, Setup, limits, live_or_user, modes, pads, power};
 use push2::ui::{Msg, Out, Ui};
 use push2::view::View;
 use push2::ways::{self, Hands, Pressure, Sink, Strip};
@@ -156,6 +156,7 @@ fn main() {
         power: Power::Usb,
         asked: Instant::now(),
         dark: false,
+        setup: Setup::default(),
         canvas: Canvas::new(FRAME_W, FRAME_H),
         start,
     }
@@ -268,6 +269,7 @@ struct Program {
     power: Power,
     asked: Instant,
     dark: bool,
+    setup: Setup,
     canvas: Canvas,
     start: Instant,
 }
@@ -302,6 +304,7 @@ impl Program {
             News::Input(ear, i) if ear == self.ears => self.tell(Msg::Input(i)),
             News::Listens(ear) if ear == self.ears => {
                 self.ask_power();
+                self.tell_setup();
                 self.tell_modes(); // again: right after a plug it can be lost
             }
             News::Power(ear, p) if ear == self.ears => {
@@ -368,6 +371,7 @@ impl Program {
                 Out::Live(push_app::script::ToLive::HangUp) => self.to_live.hang_up(),
                 Out::Frame(v) => self.view = Some(*v),
                 Out::Lights(l) => self.lights = Some(l),
+                Out::Setup(s) => self.set_up(s),
                 Out::Save(v) => _ = self.save.send(v),
             }
         }
@@ -380,7 +384,25 @@ impl Program {
     }
 
     fn limit(&self) {
-        limits(self.power).iter().for_each(|m| self.sysex(m));
+        limits(self.power, self.setup.lights, self.setup.screen).iter().for_each(|m| self.sysex(m));
+    }
+
+    fn set_up(&mut self, s: Setup) {
+        let was = std::mem::replace(&mut self.setup, s);
+        self.limit();
+        if s.user && !was.user {
+            self.relight(); // the last ones it takes from us
+        }
+        self.tell_setup();
+        if was.user && !s.user {
+            self.tell_modes();
+            self.lit = None; // somebody else had them
+        }
+    }
+
+    fn tell_setup(&self) {
+        self.sysex(&live_or_user(self.setup.user));
+        self.sysex(&pads(self.setup.pads));
     }
 
     fn tell_modes(&self) {
@@ -417,8 +439,14 @@ impl Program {
             encode(&self.canvas, &mut f);
             screen.show(&f);
         }
+        if !self.setup.user {
+            self.relight();
+        }
+    }
+
+    fn relight(&mut self) {
         let Some(want) = &self.lights else { return };
-        let want = if dark { want.off() } else { want.clone() };
+        let want = if self.dark { want.off() } else { want.clone() };
         self.light(want);
     }
 

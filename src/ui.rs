@@ -1,13 +1,14 @@
 //! Puts page and pads together: who gets an input, the buttons that always do the same, and what goes out. No thread, no
 //! clock, no Push in here: news comes in, and what shall be shown and sent comes out.
 
-use crate::ctx::{Ctx, News, Pad, Switch, What};
+use crate::alone;
+use crate::ctx::{Ctx, Held, News, Pad, Switch, What};
 use crate::keys::{Button, Enc, Input};
 use crate::lights::{BLUE, GREEN, Lamp, Lamps, Lights, RED, WHITE, YELLOW};
 use crate::pads::{self, Pads};
 use crate::pages::{self, Page};
 use crate::player::Part;
-use crate::power::Power;
+use crate::power::{Power, Setup};
 use crate::view::{Body, View};
 use crate::ways::Table;
 use push_app::LiveMsg;
@@ -42,6 +43,8 @@ pub enum Out {
     Live(ToLive),
     Frame(Box<View>),
     Lights(Lights),
+    /// Of the Push 2 itself. In User mode the lights are not ours: the last ones before it are the right ones for it.
+    Setup(Setup),
     /// For the next start.
     Save(Value),
 }
@@ -60,14 +63,19 @@ pub struct Ui {
     /// And since when.
     power: Option<(Power, Duration)>,
     dark: bool,
+    /// All controls go to Live's own MIDI mapping, but for the User button.
+    user: bool,
     /// A finger is on this one.
     finger: Option<Enc>,
+    /// Knobs that did their part since Delete is down.
+    wiped: Vec<Enc>,
     /// What went out last.
     saved: Value,
     table: Table,
     part: Part,
     view: Option<View>,
     lights: Option<Lights>,
+    setup: Option<Setup>,
 }
 
 impl Ui {
@@ -93,11 +101,14 @@ impl Ui {
             pad: 0,
             power: None,
             dark: false,
+            user: false,
             finger: None,
+            wiped: vec![],
             table: Table::silent(),
             part: Part::default(),
             view: None,
             lights: None,
+            setup: None,
         }
     }
 
@@ -106,17 +117,19 @@ impl Ui {
         match m {
             Msg::Plugged => {
                 self.plugged = true;
-                (self.view, self.lights) = (None, None);
+                (self.view, self.lights, self.setup) = (None, None, None);
             }
             Msg::Unplugged => {
                 self.plugged = false;
-                (self.power, self.finger) = (None, None);
+                (self.power, self.finger, self.user) = (None, None, false);
+                self.ctx.power = None;
                 self.pages[self.page].close(&mut self.ctx);
                 self.ctx.unplugged();
             }
             Msg::Power(p) => {
                 if self.power.is_none_or(|(old, _)| old != p) {
                     self.power = Some((p, now));
+                    self.ctx.power = Some(p);
                 }
             }
             Msg::Dark(on) => self.dark = on,
@@ -135,7 +148,7 @@ impl Ui {
     }
 
     fn ready(&self) -> bool {
-        self.plugged && self.ctx.state() == State::Ready
+        self.plugged && !self.user && self.ctx.state() == State::Ready
     }
 
     fn hear(&mut self, m: LiveMsg) {
@@ -157,10 +170,17 @@ impl Ui {
     }
 
     fn input(&mut self, i: Input) {
+        if self.user {
+            self.user = i != Input::Press(Button::User);
+            return;
+        }
         let now = self.ctx.now;
         let mut short = None;
         match i {
-            Input::Press(b) => self.ctx.held.press(b, now),
+            Input::Press(b) => {
+                self.ctx.held.press(b, now);
+                self.wiped.clear();
+            }
             Input::Release(b) => short = self.ctx.held.release(b, now).then_some(Input::Short(b)),
             Input::Pad { col, row, velocity } => self.ctx.held.pad(Pad { col, row, velocity }),
             Input::Touch(e, true) => self.finger = Some(e),
@@ -175,6 +195,9 @@ impl Ui {
 
     /// Page, pads, and then the rest. True: somebody took it.
     fn pass(&mut self, i: Input) -> bool {
+        if i == Input::Press(Button::Automate) && self.ctx.held.is(Button::Delete) {
+            return true; // Delete, Automate and a knob: see `Ctx::wipe`
+        }
         let of_pads =
             matches!(i, Input::Pad { .. } | Input::Pressure { .. } | Input::PressureAll(_) | Input::Press(Button::Scene(_)));
         (!of_pads && self.pages[self.page].input(&mut self.ctx, i)) || self.pads[self.pad].input(&mut self.ctx, i) || self.rest(i)
@@ -182,6 +205,7 @@ impl Ui {
 
     fn rest(&mut self, i: Input) -> bool {
         match i {
+            Input::Turn(e, _) | Input::Touch(e, true) if self.wipe(e, matches!(i, Input::Touch(..))) => true,
             Input::Turn(e, steps) => {
                 if let Some(what) = self.knob(e) {
                     self.ctx.turn(what, steps);
@@ -190,8 +214,21 @@ impl Ui {
             }
             Input::Touch(e, _) => e != Enc::Swing,
             Input::Press(b) => self.press(b),
+            Input::Short(b) => alone::short(&mut self.ctx, b),
             _ => false,
         }
+    }
+
+    /// Delete is down: a finger on a knob does it, or a turn if the finger was there before.
+    fn wipe(&mut self, e: Enc, touch: bool) -> bool {
+        let Some(what) = self.knob(e).filter(|_| self.ctx.held.with(Button::Delete)) else {
+            return false;
+        };
+        if touch || !self.wiped.contains(&e) {
+            self.ctx.wipe(what);
+            self.wiped.push(e);
+        }
+        true
     }
 
     fn knob(&self, e: Enc) -> Option<What> {
@@ -208,6 +245,10 @@ impl Ui {
         let shift = ctx.held.is(Button::Shift);
         match b {
             Button::Shift => {}
+            Button::User => {
+                self.user = true;
+                (ctx.held, self.finger) = (Held::default(), None); // their end goes to the other port
+            }
             Button::Play => _ = ctx.ask("transport", "play_toggle", json!({})),
             Button::Record => ctx.switch(if shift { Switch::RecordMode } else { Switch::SessionRecord }),
             Button::Undo => _ = ctx.ask("transport", if shift { "redo" } else { "undo" }, json!({})),
@@ -219,6 +260,7 @@ impl Ui {
             }
             _ => {
                 if let Some(i) = self.pages.iter().position(|p| p.button() == b) {
+                    self.ctx.again = i == self.page;
                     self.show(i);
                     self.pages[i].open(&mut self.ctx);
                 } else if self.pads.iter().any(|p| p.button() == b) {
@@ -291,6 +333,11 @@ impl Ui {
                 out.extend(self.lights.clone().map(Out::Lights));
             }
         }
+        let setup = Some(pages::setup::setup(&self.ctx.kept, self.user));
+        if setup != self.setup {
+            self.setup = setup;
+            out.extend(setup.map(Out::Setup));
+        }
         let kept = self.ctx.kept.json();
         if kept != self.saved {
             self.saved = kept.clone();
@@ -307,6 +354,7 @@ impl Ui {
         };
         View {
             body: match ctx.state() {
+                _ if self.user => Body::Say("USER MODE"),
                 State::Away => Body::Say("LIVE IS NOT THERE"),
                 State::Old => Body::Say("UPDATE PUSHFORWARD, THEN RESTART LIVE"),
                 State::Ready => self.pages[self.page].body(ctx),
@@ -330,6 +378,9 @@ impl Ui {
             self.buttons(&mut l);
             self.pads[self.pad].lamps(&self.ctx, &mut l);
             self.pages[self.page].lamps(&self.ctx, &mut l);
+            l.set(Button::User, Lamp::Low, WHITE);
+        } else if self.user {
+            l.set(Button::User, Lamp::On, WHITE);
         }
         l.done()
     }
@@ -337,8 +388,16 @@ impl Ui {
     /// Those that `press` takes, and those that others look at while they are held.
     fn buttons(&self, l: &mut Lamps) {
         let (t, held) = (&self.ctx.set.transport, &self.ctx.held);
-        for (b, color) in [(Button::Shift, WHITE), (Button::StopClip, RED), (Button::Mute, YELLOW), (Button::Solo, BLUE)] {
-            l.on(b, held.is(b), color);
+        let own = self.ctx.track_id().and_then(|id| self.ctx.find_track(id));
+        for (b, on, color) in [
+            (Button::Shift, false, WHITE),
+            (Button::Delete, false, WHITE),
+            (Button::Master, self.ctx.on_master(), WHITE),
+            (Button::StopClip, false, RED),
+            (Button::Mute, own.is_some_and(|t| t.mute), YELLOW),
+            (Button::Solo, own.is_some_and(|t| t.solo), BLUE),
+        ] {
+            l.on(b, on || held.is(b), color);
         }
         l.on(Button::Play, t.playing, GREEN);
         l.on(Button::Record, t.session_record || t.record_mode, RED);

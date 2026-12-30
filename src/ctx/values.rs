@@ -3,7 +3,7 @@
 
 use super::own::track_ref;
 use super::{Ask, Ctx};
-use crate::model::{Param, Track};
+use crate::model::{Chain, Param, Track};
 use crate::view::Knob;
 use serde_json::{Value, json};
 
@@ -25,9 +25,16 @@ pub enum What {
 pub enum Switch {
     Mute(u64),
     Solo(u64),
+    /// The tracks of a group are hidden.
+    Fold(u64),
     Metronome,
     SessionRecord,
     RecordMode,
+    /// On the own track, or beside the own device.
+    Device(u64),
+    /// Chains of the own rack.
+    ChainMute(u64),
+    ChainSolo(u64),
 }
 
 fn bpm(v: f64) -> String {
@@ -78,7 +85,7 @@ impl Ctx {
     }
 
     /// How it is called when it stands alone.
-    fn label(&self, what: What) -> String {
+    pub(super) fn label(&self, what: What) -> String {
         let track = |id| self.find_track(id).map_or("", |t| t.name.as_str());
         match what {
             What::Tempo => "TEMPO".into(),
@@ -111,7 +118,8 @@ impl Ctx {
     pub fn knob(&self, what: What) -> Option<Knob> {
         let p = self.param(what)?;
         let v = self.shown(what, p.v);
-        let text = if v == p.v { None } else { words(what, v) };
+        let item = || p.items.get((v - p.min).round() as usize).cloned();
+        let text = if v == p.v { None } else { words(what, v).or_else(item) };
         Some(Knob {
             name: p.name,
             text: text.unwrap_or(p.text),
@@ -154,14 +162,7 @@ impl Ctx {
                 self.set.transport.tempo = v;
                 return;
             }
-            What::Param(id) => {
-                // Live's words for the new value
-                let p = self.set.device.get_mut().and_then(|d| d.params.iter_mut().find(|p| p.id == id));
-                if let (Some(p), Some(new)) = (p, crate::model::param(answer)) {
-                    *p = Param { id, index: p.index, ..new };
-                }
-                return;
-            }
+            What::Param(_) => return self.was_reset(what, answer),
             What::Master => self.set.tracks.master.as_mut().and_then(|m| m.volume.as_mut()),
             What::Volume(t) => self.find_mut(t).and_then(|t| t.volume.as_mut()),
             What::Pan(t) => self.find_mut(t).and_then(|t| t.pan.as_mut()),
@@ -173,19 +174,45 @@ impl Ctx {
         }
     }
 
+    /// Of a parameter Live says the new value and its words. Of the mixer it says them with the next topic.
+    pub(super) fn was_reset(&mut self, what: What, answer: &Value) {
+        let What::Param(id) = what else { return };
+        let p = self.set.device.get_mut().and_then(|d| d.params.iter_mut().find(|p| p.id == id));
+        if let (Some(p), Some(new)) = (p, crate::model::param(answer)) {
+            *p = Param { id, index: p.index, ..new };
+        }
+    }
+
     /// None: not there.
     fn is_on(&mut self, what: Switch) -> Option<&mut bool> {
         Some(match what {
             Switch::Mute(t) => &mut self.find_mut(t)?.mute,
             Switch::Solo(t) => &mut self.find_mut(t)?.solo,
+            Switch::Fold(t) => self.find_mut(t)?.folded.as_mut()?,
             Switch::Metronome => &mut self.set.transport.metronome,
             Switch::SessionRecord => &mut self.set.transport.session_record,
             Switch::RecordMode => &mut self.set.transport.record_mode,
+            Switch::Device(id) => return self.states_of(id).into_iter().next(),
+            Switch::ChainMute(id) => &mut self.chain_mut(id)?.mute,
+            Switch::ChainSolo(id) => &mut self.chain_mut(id)?.solo,
         })
     }
 
+    fn chain_mut(&mut self, id: u64) -> Option<&mut Chain> {
+        self.set.device.get_mut()?.chains.iter_mut().find(|c| c.id == id)
+    }
+
+    /// Live tells of a device in more than one place.
+    fn states_of(&mut self, id: u64) -> Vec<&mut bool> {
+        let on_track = self.set.track.get_mut().into_iter().flat_map(|t| &mut t.devices);
+        let beside = self.set.device.get_mut().into_iter().flat_map(|d| &mut d.siblings);
+        on_track.chain(beside).filter(|d| d.id == id).map(|d| &mut d.on).collect()
+    }
+
     pub(super) fn set_switch(&mut self, what: Switch, on: bool) {
-        if let Some(state) = self.is_on(what) {
+        if let Switch::Device(id) = what {
+            self.states_of(id).into_iter().for_each(|state| *state = on);
+        } else if let Some(state) = self.is_on(what) {
             *state = on;
         }
     }
@@ -195,16 +222,21 @@ impl Ctx {
         let Some(state) = self.is_on(what) else {
             return;
         };
-        *state = !*state;
-        let on = *state;
-        let (ns, more) = match what {
-            Switch::Mute(t) => ("track", json!({"track": track_ref(t), "mute": on})),
-            Switch::Solo(t) => ("track", json!({"track": track_ref(t), "solo": on})),
-            Switch::Metronome => ("transport", json!({"metronome": on})),
-            Switch::SessionRecord => ("transport", json!({"session_record": on})),
-            Switch::RecordMode => ("transport", json!({"record_mode": on})),
+        let on = !*state;
+        self.set_switch(what, on);
+        let chain = |id: u64, more: &str| ("device", "set_chain", json!({"chain_id": id, more: on}));
+        let (ns, cmd, more) = match what {
+            Switch::Mute(t) => ("track", "set", json!({"track": track_ref(t), "mute": on})),
+            Switch::Solo(t) => ("track", "set", json!({"track": track_ref(t), "solo": on})),
+            Switch::Fold(t) => ("track", "set", json!({"track": track_ref(t), "fold": on})),
+            Switch::Metronome => ("transport", "set", json!({"metronome": on})),
+            Switch::SessionRecord => ("transport", "set", json!({"session_record": on})),
+            Switch::RecordMode => ("transport", "set", json!({"record_mode": on})),
+            Switch::Device(id) => ("device", "set_active", json!({"device_id": id, "on": on})),
+            Switch::ChainMute(id) => chain(id, "mute"),
+            Switch::ChainSolo(id) => chain(id, "solo"),
         };
-        self.ask_as(Ask::Switch(what, on), ns, "set", more);
+        self.ask_as(Ask::Switch(what, on), ns, cmd, more);
     }
 
     /// Live said something that can be from before it had our presses.

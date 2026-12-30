@@ -1,10 +1,11 @@
 use super::notes::{Area, Roll};
 use super::*;
 use crate::model::Note;
+use crate::pages;
 use crate::pages::browse::{BrowseView, LineView, ListView, PlaceView, Tone};
 use crate::pages::choices::{Choice, ChoicesView};
-use crate::pages::device::DeviceView;
-use crate::pages::mix::{Column, MixView};
+use crate::pages::device::{DeviceView, Tab};
+use crate::pages::mix::MixView;
 use std::fs::File;
 use std::io::BufWriter;
 
@@ -23,26 +24,84 @@ fn view(body: Body) -> View {
 
 fn mix(columns: usize, text: &str) -> View {
     let modes = ["Volume", "Pan", "Send A", "Send B"].map(String::from).to_vec();
-    let column = |i: usize| {
-        let k = knob("", ["0.0 dB", "-6.2 dB", "-inf dB", "25L"][i % 4], i as f64 / 7.);
-        Column { track: name(text, i), knob: (i != 5).then_some(k) }
-    };
-    view(Body::Mix(MixView { modes, mode: 0, columns: (0..columns).map(column).collect() }))
+    let k = |i: usize| (i != 5).then(|| knob("", ["0.0 dB", "-6.2 dB", "-inf dB", "25L"][i % 4], i as f64 / 7.));
+    view(Body::Mix(MixView {
+        modes,
+        mode: Some(0),
+        returns: (columns > 0).then_some(false),
+        alone: None,
+        more: (false, false),
+        knobs: (0..columns).map(k).collect(),
+        tracks: (0..columns).map(|i| name(text, i)).collect(),
+    }))
+}
+
+fn tab(name: &str) -> Tab {
+    Tab { name: name.into(), on: name != "Serum 2", ..Tab::default() }
 }
 
 fn device(knobs: usize, text: &str) -> View {
     let words = ["1.2 kHz", "34 %", "0.0", "Low Pass 24 dB", "-12.5 dB", "On", "Off", "1/16"];
     let knob = |i: usize| knob(if text.is_empty() { "Cutoff" } else { text }, words[i % 8], i as f64 / 7.);
     view(Body::Device(DeviceView {
-        devices: if knobs == 0 { vec![] } else { vec!["Serum 2".into(), "EQ Eight".into(), text.into()] },
+        path: ["2-Bass", "Rack", "Chain 2", text].map(String::from).to_vec(),
+        row: if knobs == 0 { vec![] } else { ["Serum 2", "EQ Eight", text].map(tab).to_vec() },
         picked: (knobs > 0).then_some(1),
+        before: false,
+        after: false,
+        macros: false,
         bank: 0,
         banks: knobs.div_ceil(8) * 3,
         none: (knobs == 0).then_some("NO DEVICE"),
         locked: knobs > 1,
         knobs: (0..knobs).map(knob).collect(),
+        autos: (0..knobs as u8).map(|i| i % 3).collect(),
         tracks: (0..4).map(|i| name("3-Audio", i)).collect(),
     }))
+}
+
+/// Of a rack: its macros, and its chains above.
+fn rack(text: &str) -> View {
+    let mut v = device(8, text);
+    let Body::Device(d) = &mut v.body else { unreachable!() };
+    let chain = |i: usize| Tab { mute: i == 2, solo: i == 3, color: Some(name("", i).color), ..tab(text) };
+    d.row = [tab("< BACK")].into_iter().chain((1..8).map(chain)).collect();
+    d.path = ["2-Bass", "Instrument Rack", "Verse and Chorus", "Audio Effect Rack", "Chain 2", text].map(String::from).to_vec();
+    (d.before, d.after, d.macros) = (true, true, true);
+    v
+}
+
+/// For the README.
+fn eq() -> View {
+    let mut v = device(8, "");
+    let Body::Device(d) = &mut v.body else { unreachable!() };
+    let names = ["1 Filter On", "1 Type", "1 Frequency", "1 Gain", "1 Resonance", "2 Filter On", "2 Type", "2 Frequency"];
+    let words = ["On", "Low Cut 12dB", "120 Hz", "0.0 dB", "0.71", "On", "Bell", "850 Hz"];
+    for (i, k) in d.knobs.iter_mut().enumerate() {
+        (k.name, k.text) = (names[i].into(), words[i].into());
+    }
+    d.autos = vec![0, 0, 1, 0, 0, 0, 0, 0];
+    d.row = ["< BACK", "Serum 2", "EQ Eight", "Reverb"].map(tab).to_vec();
+    d.path = ["2-Bass", "Rack", "Chain 2", "EQ Eight"].map(String::from).to_vec();
+    d.picked = Some(2);
+    for (t, text) in d.tracks.iter_mut().zip(["1-Drums", "2-Bass", "3-Keys", "4-Voice"]) {
+        t.text = text.into();
+    }
+    v
+}
+
+fn alone(text: &str) -> View {
+    let mut v = mix(8, text);
+    let Body::Mix(m) = &mut v.body else { unreachable!() };
+    (m.mode, m.alone, m.more) = (None, Some(text.into()), (true, true));
+    m.knobs.iter_mut().flatten().for_each(|k| k.name = text.into());
+    v
+}
+
+fn setup() -> View {
+    let mut ctx = crate::ctx::Ctx::new(&serde_json::Value::Null);
+    let page = pages::all(&mut ctx).into_iter().find(|p| p.name() == "setup").unwrap();
+    view(page.body(&ctx))
 }
 
 fn choices(lists: usize, options: usize, picked: usize, text: &str) -> View {
@@ -135,6 +194,10 @@ fn device_columns_do_not_overlap() {
             columns_are_apart(&draw(&device(knobs, text)), &empty, text);
         }
     }
+    for text in ["Chain 1", LONG] {
+        columns_are_apart(&draw(&rack(text)), &empty, text);
+        columns_are_apart(&draw(&alone(text)), &empty, text);
+    }
     assert!(draw(&device(1, "")).pixels() != draw(&device(2, "")).pixels());
 }
 
@@ -167,11 +230,11 @@ fn what_is_picked_and_what_is_turned_can_be_seen() {
         }
         draw(&v).pixels() != draw(&base).pixels()
     };
-    assert!(changed(|m| m.mode = 1));
-    assert!(changed(|m| m.columns[3].track.picked = true));
-    assert!(changed(|m| m.columns[3].track.mute = true));
-    assert!(changed(|m| m.columns[3].track.solo = true));
-    assert!(changed(|m| m.columns[3].knob.as_mut().unwrap().at = 0.));
+    assert!(changed(|m| m.mode = Some(1)));
+    assert!(changed(|m| m.tracks[3].picked = true));
+    assert!(changed(|m| m.tracks[3].mute = true));
+    assert!(changed(|m| m.tracks[3].solo = true));
+    assert!(changed(|m| m.knobs[3].as_mut().unwrap().at = 0.));
 }
 
 #[test]
@@ -325,6 +388,13 @@ fn pages() {
         ("device-long", device(8, LONG)),
         ("device-none", device(0, "")),
         ("note", View { note: Some("LIGHTS OFF: PLUG IN ITS POWER SUPPLY"), ..device(8, "Cutoff") }),
+        ("rack", rack("Chain 12")),
+        ("eq", eq()),
+        ("rack-long", rack(LONG)),
+        ("alone", alone("A-Reverb")),
+        ("alone-long", alone(LONG)),
+        ("setup", setup()),
+        ("user", view(Body::Say("USER MODE"))),
         ("choices", scale()),
         ("big", View { big: Some((knob("3-Audio VOLUME", "-12.5 dB", 0.6), Some(2))), ..mix(8, "1-Serum 2") }),
         ("big-side", View { big: Some((knob("TEMPO", "120.00 BPM", 0.1), None)), ..device(8, "Cutoff") }),

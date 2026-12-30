@@ -5,10 +5,12 @@ pub mod browse;
 pub mod choices;
 pub mod device;
 pub mod mix;
+pub mod setup;
 
 use crate::ctx::{Ctx, EIGHT, News, Switch, What};
 use crate::keys::{Button, Input};
 use crate::lights::{self, Lamps};
+use crate::model::Track;
 use crate::view::{Body, Name};
 
 pub trait Page {
@@ -59,42 +61,69 @@ pub trait Page {
 
 /// The first one is there at the first start.
 pub fn all(ctx: &mut Ctx) -> Vec<Box<dyn Page>> {
-    let mut all: Vec<Box<dyn Page>> = vec![Box::new(mix::Mix::new(ctx)), Box::new(device::DevicePage::default())];
+    let mut all: Vec<Box<dyn Page>> =
+        vec![Box::new(mix::Mix::new(ctx)), Box::new(device::DevicePage::default()), Box::new(setup::SetupPage::default())];
     all.extend(browse::Way::ALL.map(|w| Box::new(browse::Browse::new(w)) as Box<dyn Page>));
     all
 }
 
-/// A button below the screen, on a page that shows the tracks there: mute and solo while their button is held, else it
-/// picks the track.
+/// The tracks at the lower buttons: those above the pads, or the return tracks while Master is held.
+pub fn at_lower(ctx: &Ctx) -> &[Track] {
+    let t = &ctx.set.tracks;
+    let from = if ctx.held.is(Button::Master) { &t.returns[..] } else { t.tracks.get(ctx.place().0..).unwrap_or_default() };
+    &from[..from.len().min(EIGHT)]
+}
+
+/// A button below the screen, on a page that shows the tracks there.
 pub fn lower(ctx: &mut Ctx, n: u8) {
-    let Some(id) = ctx.set.tracks.tracks.get(ctx.place().0 + usize::from(n)).map(|t| t.id) else {
-        return;
-    };
-    if ctx.held.with(Button::Mute) {
+    let id = at_lower(ctx).get(usize::from(n)).map(|t| t.id);
+    ctx.held.with(Button::Master);
+    if let Some(id) = id {
+        press_track(ctx, id);
+    }
+}
+
+/// The button of a track: mute, solo or fold while their button is held, else it picks the track.
+pub fn press_track(ctx: &mut Ctx, id: u64) {
+    let group = ctx.find_track(id).is_some_and(|t| t.folded.is_some());
+    if ctx.held.with(Button::Delete) {
+        ctx.say("DELETE TRACKS ON THE PUSH 3");
+    } else if ctx.held.with(Button::Mute) {
         ctx.switch(Switch::Mute(id));
     } else if ctx.held.with(Button::Solo) {
         ctx.switch(Switch::Solo(id));
+    } else if group && ctx.held.with(Button::Shift) {
+        ctx.switch(Switch::Fold(id));
     } else {
         ctx.pick_track(id);
     }
 }
 
-/// The tracks above the pads.
+/// The tracks at the lower buttons, for the screen.
 pub fn names(ctx: &Ctx) -> Vec<Name> {
+    names_of(ctx, at_lower(ctx))
+}
+
+/// A group has a sign in front: its tracks are shown (-) or hidden (+) in Live.
+pub fn names_of(ctx: &Ctx, tracks: &[Track]) -> Vec<Name> {
     let own = ctx.track_id();
-    let name = |t: &crate::model::Track| Name {
-        text: t.name.clone(),
+    let name = |t: &Track| Name {
+        text: format!("{}{}", t.folded.map_or("", |f| if f { "+ " } else { "- " }), t.name),
         color: t.color,
         mute: t.mute,
         solo: t.solo,
         picked: own == Some(t.id),
     };
-    ctx.set.tracks.tracks.iter().skip(ctx.place().0).take(EIGHT).map(name).collect()
+    tracks.iter().map(name).collect()
 }
 
 /// And their buttons.
 pub fn name_lamps(ctx: &Ctx, l: &mut Lamps) {
-    for (n, name) in (0..).zip(names(ctx)) {
+    lamps_of(&names(ctx), l);
+}
+
+pub fn lamps_of(names: &[Name], l: &mut Lamps) {
+    for (n, name) in (0..).zip(names) {
         l.on(Button::Lower(n), name.picked, lights::clip(name.color));
     }
 }

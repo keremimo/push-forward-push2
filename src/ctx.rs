@@ -2,8 +2,10 @@
 
 mod held;
 mod kept;
+mod master;
 mod own;
 mod values;
+mod wipe;
 
 pub use held::{Held, Pad};
 pub use kept::Kept;
@@ -12,6 +14,7 @@ pub use values::{Switch, What};
 
 use crate::clock::Clock;
 use crate::model::{self, Device, Notes, OwnClip, OwnTrack, PlayPos, Scale, Tracks, Transport, Window};
+use crate::power::Power;
 use crate::turn::Turns;
 use own::Own;
 use push_app::LiveMsg;
@@ -54,6 +57,8 @@ pub struct Set {
 enum Ask {
     /// And the value that went out.
     Turn(What, f64),
+    /// Back to the start value.
+    Reset(What),
     /// And if it shall be on.
     Switch(Switch, bool),
     Own,
@@ -70,6 +75,8 @@ struct Take {
     asked: Duration,
     /// Why not: said once.
     no: String,
+    /// Other tracks that sound with it, as Live names them.
+    also: Value,
 }
 
 /// Answer to a question of a page or of the pads, by the number that [`Ctx::ask`] gave.
@@ -90,11 +97,14 @@ pub struct Ctx {
     pub held: Held,
     pub kept: Kept,
     pub set: Set,
+    /// Of the Push 2. None: it did not say yet.
+    pub power: Option<Power>,
     /// Live's beat between two answers. Runs only while `own.play` is on.
     pub clock: Clock,
     /// Top left pad: track and scene, from the start of the Set.
     place: (usize, usize),
     script: Script,
+    version: String,
     own: Own,
     turns: Turns<What>,
     asked: Vec<(u64, Ask)>,
@@ -106,6 +116,8 @@ pub struct Ctx {
     pub times: u32,
     /// The drum pad that is picked: Live's number of its rack, and its note.
     pub drum_pad: Option<(u64, u8)>,
+    /// For `Page::open`: the page was on the screen already.
+    pub again: bool,
     left: bool,
 }
 
@@ -122,7 +134,9 @@ impl Ctx {
             set: Set::default(),
             clock: Clock::default(),
             place,
+            power: None,
             script: Script::new(NEEDS),
+            version: String::new(),
             own: Own::default(),
             turns: Turns::default(),
             asked: vec![],
@@ -131,6 +145,7 @@ impl Ctx {
             said: None,
             times: 0,
             drum_pad: None,
+            again: false,
             left: false,
         }
     }
@@ -146,6 +161,11 @@ impl Ctx {
 
     pub fn state(&self) -> State {
         self.script.state()
+    }
+
+    /// Of the Remote Script in Live.
+    pub fn script_version(&self) -> &str {
+        &self.version
     }
 
     /// Asks Live. Name what you mean by its number, never by its place: that can be another one by now. If Live says
@@ -176,6 +196,7 @@ impl Ctx {
             "bad_routing" => "LIVE DOES NOT SEE THE PADS YET".into(),
             "param_disabled" => "LIVE HAS LOCKED THIS VALUE".into(),
             "no_clip" => "NO CLIP".into(),
+            "refused" => "LIVE DOES NOT ALLOW THAT".into(),
             "bad_track" | "bad_scene" | "bad_device" | "bad_param" | "bad_chain" => "IT IS NOT THERE ANY MORE".into(),
             code => format!("LIVE SAYS NO: {}", code.replace('_', " ")),
         };
@@ -234,6 +255,9 @@ impl Ctx {
     }
 
     pub(crate) fn hear(&mut self, m: LiveMsg) -> Option<News> {
+        if let LiveMsg::Up(v) = &m {
+            self.version = model::ascii(v);
+        }
         match self.script.hear(m, self.now) {
             Heard::Up | Heard::Lost => self.away(),
             Heard::Answer { id, data } => {
@@ -266,11 +290,17 @@ impl Ctx {
                 self.set.transport = model::transport(data);
                 self.switch_again();
             }
-            "own.track" => self.hear_track(data),
+            "own.track" => {
+                self.hear_track(data);
+                self.switch_again();
+            }
             "own.clip" => self.hear_clip(data),
             // one that was on its way when we turned it off
             _ if !self.wanted.contains(&name) => {}
-            "own.device" => self.hear_device(data),
+            "own.device" => {
+                self.hear_device(data);
+                self.switch_again();
+            }
             "own.notes" => self.hear_notes(data),
             "own.play" => {
                 let p = model::play(data);
@@ -287,14 +317,22 @@ impl Ctx {
             self.turns.answered(what);
         }
         match (ask, data) {
-            (Ask::Take(track), data) => self.taken(track, data.err()),
+            (Ask::Take(track), data) => {
+                if let Ok(answer) = &data {
+                    self.sounds_along(track, &answer["also"]);
+                }
+                self.taken(track, data.err());
+            }
             (Ask::Own, Ok(_)) | (Ask::Switch(..), Ok(_)) => {}
             (Ask::Turn(what, v), Ok(answer)) => self.took(what, v, &answer),
+            (Ask::Reset(what), Ok(answer)) => self.was_reset(what, &answer),
             (Ask::Own, Err(no)) => crate::log(format_args!("own.set: {}", no.code)),
             (ask, Err(no)) => {
                 match ask {
                     Ask::Switch(what, on) => self.set_switch(what, !on),
-                    Ask::Turn(What::Param(id), _) if matches!(no.code.as_str(), "bad_param" | "bad_device") => {
+                    Ask::Turn(What::Param(id), _) | Ask::Reset(What::Param(id))
+                        if matches!(no.code.as_str(), "bad_param" | "bad_device") =>
+                    {
                         if self.param(What::Param(id)).is_some() {
                             self.lose_device();
                         }
@@ -318,6 +356,22 @@ impl Ctx {
         self.take.no = code;
     }
 
+    /// Said when it changes: Live answers again and again.
+    fn sounds_along(&mut self, track: u64, also: &Value) {
+        if self.take.want != Some(track) || self.take.also == *also {
+            return;
+        }
+        self.take.also = also.clone();
+        let name = |v: &Value| {
+            let at = v.as_u64()? as usize;
+            Some(self.set.tracks.tracks.get(at).map_or_else(|| format!("TRACK {}", at + 1), |t| t.name.clone()))
+        };
+        let names: Vec<_> = also.as_array().into_iter().flatten().filter_map(name).collect();
+        if !names.is_empty() {
+            self.say(&format!("ALSO PLAYS: {}", names.join(", ")));
+        }
+    }
+
     /// The pads play this track, or none. Again and again, Live forgets it.
     fn send_take(&mut self, want: Option<u64>) {
         if want != self.take.want {
@@ -331,7 +385,11 @@ impl Ctx {
         if let Some(track) = want {
             self.take.asked = self.now;
             self.asked.retain(|a| !matches!(a.1, Ask::Take(_)));
-            self.ask_as(Ask::Take(track), "play", "take", json!({"track": track_ref(track), "input": PADS}));
+            let mut more = json!({"track": track_ref(track), "input": PADS});
+            if self.kept.text("apart") == "off" {
+                more["apart"] = false.into(); // the track of the Push 3 may hear our pads too
+            }
+            self.ask_as(Ask::Take(track), "play", "take", more);
         }
     }
 

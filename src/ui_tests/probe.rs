@@ -20,7 +20,7 @@ struct Probe {
 
 impl Page for Probe {
     fn button(&self) -> Button {
-        Button::Setup
+        Button::Convert
     }
 
     fn name(&self) -> &'static str {
@@ -52,7 +52,7 @@ impl Page for Probe {
     }
 
     fn lamps(&self, _: &Ctx, l: &mut Lamps) {
-        l.on(Button::Convert, true, WHITE);
+        l.on(Button::Browse, true, WHITE);
     }
 }
 
@@ -106,9 +106,9 @@ fn take(heard: &Rc<RefCell<Vec<Input>>>) -> Vec<Input> {
 fn a_page_comes_first_and_gets_all_but_the_pads() {
     let heard = Rc::default();
     let mut b = bench(Probe { takes: vec![Button::Play.into()], heard: Rc::clone(&heard), ..Probe::default() });
-    assert_eq!(b.press(Button::Setup), [json!({"cmd": "subscribe", "topics": ["own.play"]})]);
+    assert_eq!(b.press(Button::Convert), [json!({"cmd": "subscribe", "topics": ["own.play"]})]);
     assert_eq!(b.view.as_ref().unwrap().body, Body::Say("PROBE"));
-    assert_eq!(b.button(Button::Convert.cc()), 40);
+    assert_eq!(b.button(Button::Browse.cc()), 40);
     take(&heard);
     assert_eq!(b.press(Button::Play), [] as [Value; 0]); // taken
     assert_eq!(b.press(Button::Undo)[0]["cmd"], "undo"); // not taken
@@ -125,7 +125,7 @@ fn a_page_comes_first_and_gets_all_but_the_pads() {
 fn a_short_press_alone_comes_after_the_release() {
     let heard = Rc::default();
     let mut b = bench(Probe { heard: Rc::clone(&heard), ..Probe::default() });
-    b.press(Button::Setup);
+    b.press(Button::Convert);
     let q = Button::Quantize;
     take(&heard);
     b.press(q);
@@ -141,7 +141,7 @@ fn a_short_press_alone_comes_after_the_release() {
 fn what_live_refused_is_said_if_nobody_takes_it() {
     for wants in [false, true] {
         let mut b = bench(Probe { asks: true, wants, ..Probe::default() });
-        let id = Bench::asked(&b.press_all(Button::Setup), "double")[0];
+        let id = Bench::asked(&b.press_all(Button::Convert), "double")[0];
         b.live(error(id, "no_clip"));
         let said = b.view.as_ref().unwrap().said.clone();
         assert_eq!(said, (!wants).then(|| "NO CLIP".to_string()));
@@ -201,4 +201,19 @@ fn a_score_plays_on_lives_beat() {
     assert_eq!(b.parts.last().unwrap().line, None);
     b.press(Button::Session);
     assert_eq!(b.parts.last().unwrap(), &Part::default());
+}
+
+/// Together with Delete it means automation. It must not also switch the recording of automation.
+#[test]
+fn automate_does_nothing_by_itself_while_delete_is_held() {
+    let heard = Rc::default();
+    let mut b = bench(Probe { heard: Rc::clone(&heard), ..Probe::default() });
+    b.press(Button::Convert);
+    b.press(Button::Delete);
+    take(&heard);
+    b.press(Button::Automate);
+    assert!(take(&heard).is_empty() && b.ui.ctx.held.is(Button::Automate));
+    b.release(Button::Delete);
+    b.press(Button::Automate);
+    assert!(take(&heard).contains(&Button::Automate.into()));
 }

@@ -1,17 +1,23 @@
 //! `Ui` with a made-up Live. Each track, scene, clip, device and parameter of it has a number, as in the real one.
 
+mod alone;
 mod browse;
 mod browse_load;
 mod device;
 mod mix;
+mod mixer;
 mod notes;
 mod own;
 mod passing;
 mod power;
 mod probe;
+mod racks;
 mod session;
+mod setup;
 mod shelf;
 mod unused;
+mod user;
+mod wipe;
 
 use super::*;
 use crate::keys::Dir;
@@ -85,6 +91,7 @@ struct Bench {
     view: Option<View>,
     lights: Option<Lights>,
     saved: Vec<Value>,
+    setups: Vec<Setup>,
     /// All tables and parts, the newest at the end.
     tables: Vec<Table>,
     parts: Vec<Part>,
@@ -110,6 +117,7 @@ impl Bench {
             view: None,
             lights: None,
             saved: vec![],
+            setups: vec![],
             tables: vec![],
             parts: vec![],
             order: vec![],
@@ -147,6 +155,7 @@ impl Bench {
                 Out::Frame(_) => "frame",
                 Out::Lights(_) => "lights",
                 Out::Save(_) => "save",
+                Out::Setup(_) => "setup",
             });
             match o {
                 Out::Live(ToLive::Line(mut v)) => {
@@ -163,6 +172,7 @@ impl Bench {
                 Out::Frame(v) => self.view = Some(*v),
                 Out::Lights(l) => self.lights = Some(l),
                 Out::Save(v) => self.saved.push(v),
+                Out::Setup(s) => self.setups.push(s),
                 Out::Table(t) => self.tables.push(*t),
                 Out::Part(p) => self.parts.push(p),
             }

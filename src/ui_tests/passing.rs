@@ -13,7 +13,7 @@ struct Guest {
 
 impl Page for Guest {
     fn button(&self) -> Button {
-        Button::Setup
+        Button::Convert
     }
 
     fn name(&self) -> &'static str {
@@ -72,7 +72,7 @@ fn a_passing_page_gives_the_screen_back() {
     let (mut b, log) = bench();
     let guest = |b: &Bench| b.view.as_ref().unwrap().body == Body::Say("GUEST");
     b.press(Button::Device);
-    b.press(Button::Setup);
+    b.press(Button::Convert);
     assert!(guest(&b));
     b.press(Button::Upper(0));
     assert!(matches!(b.view.as_ref().unwrap().body, Body::Device(_)));
@@ -84,9 +84,9 @@ fn a_passing_page_gives_the_screen_back() {
 #[test]
 fn it_hears_when_another_page_opens_and_when_the_push_2_is_gone() {
     let (mut b, log) = bench();
-    b.press(Button::Setup);
+    b.press(Button::Convert);
     b.press(Button::Mix);
-    b.press(Button::Setup);
+    b.press(Button::Convert);
     b.on(Msg::Unplugged);
     assert_eq!(*log.borrow(), ["open", "close", "open", "close"]);
 }
@@ -94,7 +94,7 @@ fn it_hears_when_another_page_opens_and_when_the_push_2_is_gone() {
 #[test]
 fn an_answer_comes_to_a_page_that_was_left() {
     let (mut b, log) = bench();
-    let id = Bench::asked(&b.press_all(Button::Setup), "double")[0];
+    let id = Bench::asked(&b.press_all(Button::Convert), "double")[0];
     b.press(Button::Mix);
     b.live(error(id, "no_clip"));
     assert_eq!(*log.borrow(), ["open", "close", "answer"]);
@@ -104,7 +104,7 @@ fn an_answer_comes_to_a_page_that_was_left() {
 #[test]
 fn the_page_has_the_last_word_about_lights_as_it_has_the_first_about_buttons() {
     let (mut b, _) = bench();
-    b.press(Button::Setup);
+    b.press(Button::Convert);
     assert_eq!(b.button(Button::Arrow(Dir::Left).cc()), 40);
 }
 

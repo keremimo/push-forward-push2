@@ -10,6 +10,26 @@ pub enum Power {
     Own,
 }
 
+/// How much of what the power allows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Level {
+    Low,
+    Medium,
+    #[default]
+    Full,
+}
+
+/// What the Push 2 itself is set to. It forgets it when it goes off.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Setup {
+    pub lights: Level,
+    pub screen: Level,
+    /// How easily a pad is hit: 0 as usual, 1 less, 2 least.
+    pub pads: u8,
+    /// Buttons, knobs and pads go to its User Port, not to us.
+    pub user: bool,
+}
+
 /// Asks for statistics. The answer begins the same way: power, version, time since it runs.
 pub const ASK: [u8; 9] = [0xF0, 0x00, 0x21, 0x1D, 0x01, 0x01, 0x1A, 0x00, 0xF7];
 
@@ -38,13 +58,25 @@ pub fn modes(pressure: Pressure, strip: Strip) -> [Vec<u8>; 2] {
     [message(0x1E, &[poly]), message(0x17, &[strip])]
 }
 
-/// Brightness of all lights (0 to 127) and of the screen (0 to 255).
-pub fn limits(p: Power) -> [Vec<u8>; 2] {
-    let (lights, screen): (u8, u8) = match p {
-        Power::Own => (127, 255),
-        Power::Usb => (4, 100),
+/// Brightness of all lights (0 to 127) and of the screen (0 to 255). `Full` is the most that the power allows.
+pub fn limits(p: Power, lights: Level, screen: Level) -> [Vec<u8>; 2] {
+    let (lamps, screens): ([u8; 3], [u8; 3]) = match p {
+        Power::Own => ([32, 72, 127], [80, 160, 255]),
+        Power::Usb => ([2, 3, 4], [35, 65, 100]),
     };
+    let (lights, screen) = (lamps[lights as usize], screens[screen as usize]);
     [message(0x06, &[lights]), message(0x08, &[screen & 0x7F, screen >> 7])]
+}
+
+/// "Set MIDI Mode". In User mode notes, buttons and lights go only through its User Port. Its User button always comes
+/// on both ports, and so does SysEx.
+pub fn live_or_user(user: bool) -> Vec<u8> {
+    message(0x0A, &[user.into()])
+}
+
+/// "Select Pad Settings" for all pads: 0 regular, 1 reduced, 2 low sensitivity.
+pub fn pads(settings: u8) -> Vec<u8> {
+    message(0x28, &[0, 0, settings])
 }
 
 #[cfg(test)]
@@ -67,8 +99,28 @@ mod tests {
 
     #[test]
     fn limits_for_lights_and_screen() {
+        let limits = |p| limits(p, Level::Full, Level::Full);
         assert_eq!(limits(Power::Own), [hex("f000211d0101067ff7"), hex("f000211d0101087f01f7")]);
         assert_eq!(limits(Power::Usb), [hex("f000211d01010604f7"), hex("f000211d0101086400f7")]);
+    }
+
+    /// More makes the Push 2 fall off USB.
+    #[test]
+    fn no_level_is_over_what_the_power_allows() {
+        let values = |p, l| limits(p, l, l).map(|m| m[7..m.len() - 1].iter().rev().fold(0, |n, b| n << 7 | u32::from(*b)));
+        let all = |p| [Level::Low, Level::Medium, Level::Full].map(|l| values(p, l));
+        for (p, most) in [(Power::Usb, [4, 100]), (Power::Own, [127, 255])] {
+            let [low, medium, full] = all(p);
+            assert_eq!(full, most);
+            assert!((0..2).all(|i| 0 < low[i] && low[i] < medium[i] && medium[i] < full[i]), "{p:?}");
+        }
+    }
+
+    #[test]
+    fn user_mode_and_pads_as_in_the_manual() {
+        assert_eq!(live_or_user(true), hex("f000211d01010a01f7"));
+        assert_eq!(live_or_user(false), hex("f000211d01010a00f7"));
+        assert_eq!(pads(2), hex("f000211d010128000002f7")); // 0, 0: all of them
     }
 
     #[test]
