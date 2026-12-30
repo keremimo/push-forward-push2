@@ -1,6 +1,6 @@
 //! A held button with a pad, a scene button, an arrow or a button at the screen: it does its own thing, and starts nothing.
 
-use super::device::{device, own_track as on_track, page};
+use super::device::{device, page};
 use super::*;
 
 const NONE: [Value; 0] = [];
@@ -179,18 +179,14 @@ fn quantize_held_longer_goes_back_if_it_was_for_a_pad() {
     assert_eq!(name(&b), "clip");
 }
 
-/// The track is one that was picked here: then the device is no matter of the Push 3 either.
+/// Only after Shift + Device, and until a device is picked here.
 #[test]
 fn it_says_that_it_follows_only_when_it_does() {
     let mut b = Bench::following();
-    assert!(!page(&b).locked);
-    b.press(Button::Note);
-    b.topic("own.track", {
-        let mut t = on_track(0, &["Bass"]);
-        t["kind"] = "midi".into();
-        t
-    });
-    b.topic("own.device", device(0, 0, "Bass", 4));
-    b.topic("tracks", selected(7));
-    assert_eq!((b.own["track"].clone(), page(&b).locked), (json!("id:100"), true));
+    b.press(Button::Shift);
+    b.press(Button::Device);
+    b.release(Button::Shift);
+    assert_eq!((b.own["device_id"].clone(), page(&b).locked), (json!("selected"), false));
+    b.press(Button::Upper(1));
+    assert_eq!((b.own["device_id"].clone(), page(&b).locked), (json!(2001), true));
 }
