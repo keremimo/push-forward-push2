@@ -52,17 +52,8 @@ fn choices(lists: usize, options: usize, picked: usize, text: &str) -> View {
 
 /// As the SCALE page can be.
 fn scale() -> View {
-    let roots = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
-    let scales = ["Major", "Minor", "Dorian", "Mixolydian", "Lydian", "Phrygian", "Locrian", "Whole Tone"];
-    view(Body::Choices(ChoicesView {
-        lists: vec![
-            Choice::new("Root", &roots, 5),
-            Choice::new("Scale", &scales, 1),
-            Choice::switch("In Key", true),
-            Choice::switch("Fixed", false),
-            Choice::new("Layout", &["Fourths", "Thirds", "Sequent"], 0),
-        ],
-    }))
+    let set = crate::model::Scale { root: 5, name: "Phrygian Dominant".into(), ..Default::default() };
+    view(Body::Choices(crate::pages::scale::view(Some(&set), crate::pages::scale::Rows::default())))
 }
 
 fn draw(v: &View) -> Canvas {

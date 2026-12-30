@@ -3,11 +3,15 @@
 mod held;
 mod kept;
 mod own;
+mod playing;
+mod scale;
+mod slot;
 mod values;
 
-pub use held::{Held, Pad};
+pub use held::{Held, Pad, Sound};
 pub use kept::Kept;
 pub use own::{Told, track_ref};
+pub use playing::{Latch, Playing, Rack};
 pub use values::{Switch, What};
 
 use crate::clock::Clock;
@@ -59,6 +63,8 @@ enum Ask {
     Own,
     /// The input of this track.
     Take(u64),
+    Scale,
+    LookAtScale,
 }
 
 /// The own track gets our port as its input while the pads play it.
@@ -99,6 +105,13 @@ pub struct Ctx {
     turns: Turns<What>,
     asked: Vec<(u64, Ask)>,
     take: Take,
+    /// What all layouts of Note share.
+    pub playing: Playing,
+    /// The drum pad that is picked: Live's number of its rack, and its note.
+    pub drum_pad: Option<(u64, u8)>,
+    own_slot: slot::OwnSlot,
+    /// As Live said last, without our changes.
+    scale_told: Option<Scale>,
     /// Topics out of [`WANTED`] that are on.
     wanted: Vec<&'static str>,
     said: Option<(String, Duration)>,
@@ -110,6 +123,7 @@ impl Ctx {
         let place = (kept.number("track"), kept.number("scene"));
         kept.set("track", place.0);
         kept.set("scene", place.1);
+        let playing = crate::pads::play::saved(&kept);
         Self {
             now: Duration::ZERO,
             held: Held::default(),
@@ -122,6 +136,10 @@ impl Ctx {
             turns: Turns::default(),
             asked: vec![],
             take: Take::default(),
+            playing,
+            drum_pad: None,
+            own_slot: slot::OwnSlot::default(),
+            scale_told: None,
             wanted: vec![],
             said: None,
         }
@@ -196,6 +214,7 @@ impl Ctx {
     /// The Push 2 is gone. What is ours stays, for a loose cable.
     pub(crate) fn unplugged(&mut self) {
         self.held = Held::default();
+        self.pedal_up();
         self.forget();
     }
 
@@ -213,6 +232,7 @@ impl Ctx {
     fn away(&mut self) {
         self.forget();
         (self.own, self.take) = (Own::default(), Take::default());
+        (self.own_slot, self.playing.rack, self.drum_pad) = Default::default();
     }
 
     pub(crate) fn hear(&mut self, m: LiveMsg) -> Option<News> {
@@ -239,6 +259,7 @@ impl Ctx {
             "own.window" => {
                 self.set.window = model::window(data);
                 self.go(0, 0); // the Set can be smaller now
+                self.find_slot();
             }
             "tracks" => {
                 self.set.tracks = model::tracks(data);
@@ -259,7 +280,7 @@ impl Ctx {
                 self.clock.heard(p.beat, p.tempo, p.playing, self.now);
                 self.set.play = p;
             }
-            "scale" => self.set.scale = model::scale(data),
+            "scale" => self.hear_scale(data),
             _ => {}
         }
     }
@@ -270,6 +291,8 @@ impl Ctx {
         }
         match (ask, data) {
             (Ask::Take(track), data) => self.taken(track, data.err()),
+            (Ask::Scale, data) => self.scale_changed(data.err()),
+            (Ask::LookAtScale, data) => data.iter().for_each(|d| self.hear_scale(d)),
             (Ask::Own, Ok(_)) | (Ask::Switch(..), Ok(_)) => {}
             (Ask::Turn(what, v), Ok(answer)) => self.took(what, v, &answer),
             (Ask::Own, Err(no)) => crate::log(format_args!("own.set: {}", no.code)),

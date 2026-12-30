@@ -177,7 +177,8 @@ mod tests {
     const LINE: Line = Line { at: ms(0), beat: 0., tempo: 120. };
 
     fn part(cues: &[(f64, u8)], every: Option<f64>) -> Part {
-        let cues = cues.iter().map(|(beat, note)| Cue { beat: *beat, note: *note, velocity: 90, length: 0.2, slot: None }).collect();
+        let cues =
+            cues.iter().map(|(beat, note)| Cue { beat: *beat, note: *note, velocity: 90, length: 0.2, slot: None }).collect();
         Part { owner: Some(1), channel: 0, score: Score { cues, every }, line: Some(LINE) }
     }
 

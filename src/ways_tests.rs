@@ -288,7 +288,10 @@ fn a_chord_starts_and_ends_as_one() {
     e.hear(ON, note(0, 80));
     assert_eq!(h.log().notes(), [(60, 80), (64, 80), (67, 80)]);
     e.hear(kind::KEY_PRESS, [0, 36, 50, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
-    assert_eq!(h.log().0.iter().map(|l| (l.0, l.1[1], l.1[2])).collect::<Vec<_>>(), [60, 64, 67].map(|n| (kind::KEY_PRESS, n, 50)));
+    assert_eq!(
+        h.log().0.iter().map(|l| (l.0, l.1[1], l.1[2])).collect::<Vec<_>>(),
+        [60, 64, 67].map(|n| (kind::KEY_PRESS, n, 50))
+    );
     e.hear(ON, note(1, 90)); // two notes are in both
     e.hear(OFF, note(0, 0));
     assert_eq!(h.log().notes(), [(64, 0), (64, 90), (67, 0), (67, 90), (71, 90), (60, 0)]);

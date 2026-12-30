@@ -1,10 +1,14 @@
 //! What Live says, as our own types. What is missing or odd gives something empty, never a panic.
 
 mod ascii;
+mod drums;
 mod own;
+mod scales;
 
 pub use ascii::ascii;
+pub use drums::{DrumPad, drum_pads, slices};
 pub use own::*;
+pub use scales::SCALES;
 
 use serde_json::Value;
 
@@ -62,6 +66,8 @@ pub struct Transport {
     pub metronome: bool,
     pub session_record: bool,
     pub record_mode: bool,
+    /// 0 to 1.
+    pub swing: f64,
 }
 
 /// Topic `scale`: of the whole Set.
@@ -160,6 +166,7 @@ pub fn transport(v: &Value) -> Transport {
         metronome: yes(&v["metronome"]),
         session_record: yes(&v["session_record"]),
         record_mode: yes(&v["record_mode"]),
+        swing: v["swing"].as_f64().unwrap_or(0.).clamp(0., 1.),
     }
 }
 
@@ -213,8 +220,9 @@ mod tests {
 
     #[test]
     fn the_transport() {
-        let v = json!({"playing": true, "tempo": 128.5, "metronome": true, "record_mode": false, "session_record": true});
-        let want = Transport { playing: true, tempo: 128.5, metronome: true, session_record: true, record_mode: false };
+        let v = json!({"playing": true, "tempo": 128.5, "metronome": true, "record_mode": false, "session_record": true, "swing": 0.5});
+        let want =
+            Transport { playing: true, tempo: 128.5, metronome: true, session_record: true, record_mode: false, swing: 0.5 };
         assert_eq!(transport(&v), want);
     }
 

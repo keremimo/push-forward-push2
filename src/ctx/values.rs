@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum What {
     Tempo,
+    Swing,
     Master,
     Volume(u64),
     Pan(u64),
@@ -34,11 +35,16 @@ fn bpm(v: f64) -> String {
     format!("{v:.2} BPM")
 }
 
+fn percent(v: f64) -> String {
+    format!("{} %", (v * 1000.).round() / 10.)
+}
+
 /// Live's own words for a value it did not tell us yet, as Live 13 writes them. None: we do not know them.
 fn words(what: What, v: f64) -> Option<String> {
     let db = |zero: f64| (v >= 0.4).then(|| format!("{:.1} dB", (v - zero) * 40. + 0.)); // + 0.: no "-0.0"
     match what {
         What::Tempo => Some(bpm(v)),
+        What::Swing => Some(percent(v)),
         What::Param(_) => None,
         What::Master | What::Volume(_) => db(0.85),
         What::Send(..) => db(1.),
@@ -69,6 +75,10 @@ impl Ctx {
                 let v = Some(self.set.transport.tempo).filter(|t| *t > 0.)?;
                 Some(Param { v, min: 20., max: 999., text: bpm(v), enabled: true, ..Param::default() })
             }
+            What::Swing => {
+                let v = self.set.transport.swing;
+                Some(Param { v, max: 1., name: "Swing".into(), text: percent(v), enabled: true, ..Param::default() })
+            }
             What::Master => self.set.tracks.master.as_ref()?.volume.clone(),
             What::Volume(t) => self.find_track(t)?.volume.clone(),
             What::Pan(t) => self.find_track(t)?.pan.clone(),
@@ -82,6 +92,7 @@ impl Ctx {
         let track = |id| self.find_track(id).map_or("", |t| t.name.as_str());
         match what {
             What::Tempo => "TEMPO".into(),
+            What::Swing => "SWING".into(),
             What::Master => "MASTER".into(),
             What::Volume(t) => format!("{} VOLUME", track(t)),
             What::Pan(t) => format!("{} PAN", track(t)),
@@ -97,6 +108,8 @@ impl Ctx {
         };
         if what == What::Tempo {
             self.turns.add(what, &p, f64::from(steps) * if fine { 0.1 } else { 1. }, self.now);
+        } else if what == What::Swing {
+            self.turns.add(what, &p, f64::from(steps) * if fine { 0.001 } else { 0.01 }, self.now);
         } else {
             self.turns.turn(what, &p, steps, fine, self.now);
         }
@@ -137,6 +150,7 @@ impl Ctx {
             };
             let (ns, cmd, more) = match what {
                 What::Tempo => ("transport", "set_tempo", json!({"v": v})),
+                What::Swing => ("transport", "set", json!({"swing": v})),
                 What::Master => mixer("master".into(), json!({"volume": v})),
                 What::Volume(t) => mixer(track_ref(t), json!({"volume": v})),
                 What::Pan(t) => mixer(track_ref(t), json!({"pan": v})),
@@ -152,6 +166,10 @@ impl Ctx {
         let p = match what {
             What::Tempo => {
                 self.set.transport.tempo = v;
+                return;
+            }
+            What::Swing => {
+                self.set.transport.swing = v;
                 return;
             }
             What::Param(id) => {
