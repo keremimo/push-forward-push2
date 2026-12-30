@@ -61,7 +61,7 @@ Press **Clip**. The picture shows the notes, the loop and where the clip plays. 
 a sixteenth.
 
 - **Clip**: start, end, and the start and length of the loop. **Loop** turns the loop on and off.
-- MIDI clip: **Transpose** and **Velocity** change all notes that the picture shows. One turn is one Undo.
+- MIDI clip: **Transpose** moves all notes. **Velocity** makes all notes in the picture louder or softer. One turn is one Undo.
 - Audio clip: gain, pitch, fine pitch and warp mode. **Warp** turns warp on and off.
 - **Launch**: how the clip starts, its quantization, legato, and its color.
 
