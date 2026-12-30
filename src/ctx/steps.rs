@@ -45,6 +45,8 @@ pub enum Act {
 pub struct Press {
     pub col: u8,
     pub row: u8,
+    /// None: there was none yet.
+    pub clip: Option<u64>,
     pub cell: Cell,
     pub velocity: u8,
     pub act: Act,
@@ -170,6 +172,9 @@ impl Ctx {
 
     /// The oldest press that can be done now.
     pub fn next_press(&mut self) -> Option<Press> {
+        let now = self.clip_id();
+        // another clip plays by now: they were not for that one
+        self.steps.early.retain(|p| p.clip.is_none() || now.is_none() || p.clip == now);
         let p = self.steps.early.first()?;
         if self.now > p.since + LATE {
             self.steps.give_up();

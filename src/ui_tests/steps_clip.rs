@@ -135,6 +135,23 @@ fn another_clip_shows_its_start_and_what_plays() {
     assert_eq!(s.b.own["notes"]["from"], 16.0);
 }
 
+/// A scene started: the press was for the clip before.
+#[test]
+fn a_press_that_waits_does_not_go_into_the_next_clip() {
+    let mut s = Seq::drums(vec![], 128.);
+    s.b.now += Duration::from_secs(1);
+    s.b.press(pad(4, 6)); // a part whose notes are not known yet
+    s.b.let_go(4, 6);
+    assert_eq!(s.tap(0, 0), NONE);
+    assert!(s.lit(0, 0));
+    s.track(json!({"drum_rack": 77, "clip_id": 1002}));
+    let mut c = clip(128.);
+    c["id"] = 1002.into();
+    s.topic("own.clip", c);
+    s.topic("own.notes", json!({"clip_id": 1002, "from": 0.0, "to": 128.0, "more": false, "notes": []}));
+    assert_eq!((s.wait(25), s.open.len()), (vec![], 0));
+}
+
 #[test]
 fn another_slot_forgets_what_waits() {
     let mut s = Seq::empty(json!({}));

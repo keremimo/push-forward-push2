@@ -86,7 +86,8 @@ pub fn press(ctx: &mut Ctx, (col, row): (u8, u8), cell: Option<Cell>, velocity: 
         }
         ctx.make_clip();
     }
-    ctx.steps.early.push(Press { col, row, cell, velocity, act, since: ctx.now, up: None });
+    let clip = ctx.clip_id();
+    ctx.steps.early.push(Press { col, row, clip, cell, velocity, act, since: ctx.now, up: None });
     look(ctx);
 }
 
