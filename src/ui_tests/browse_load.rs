@@ -467,3 +467,16 @@ fn knobs_and_arrows_do_nothing_before_the_kind_is_chosen() {
     s.run(300);
     assert!(s.picked().starts_with("[Sounds]"));
 }
+
+#[test]
+fn a_loaded_clip_is_the_own_one() {
+    for stay in [LOAD, STAY] {
+        let mut s = Shelf::with(Button::Browse, "audio", &[]);
+        s.walk(&["Samples", "s0.wav"]);
+        s.press(stay);
+        assert_eq!(s.sent().len(), 1);
+        s.done("load_on", Ok(json!({"device_id": null, "track_id": TRACK, "placed": true, "scene": 2, "clip_id": 1234})));
+        s.run(50);
+        assert_eq!(s.b.own["clip_id"], 1234);
+    }
+}

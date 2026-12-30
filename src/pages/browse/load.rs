@@ -172,6 +172,9 @@ impl Browse {
                 ctx.pick_device(id);
                 self.mine = Some(Mine { id, kind: l.kind });
             }
+            if let Some(id) = data["clip_id"].as_u64() {
+                ctx.pick_clip(Some(id));
+            }
         }
         if !self.open {
             return;
