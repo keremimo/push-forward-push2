@@ -99,7 +99,10 @@ impl Program {
     fn hear(&mut self, news: News) {
         match news {
             News::Live(m) => self.tell(Msg::Live(m)),
-            News::Input(ear, i) if ear == self.ears => self.tell(Msg::Input(i)),
+            News::Input(ear, i) if ear == self.ears => {
+                self.plug.input(i, self.start.elapsed());
+                self.tell(Msg::Input(i));
+            }
             News::Listens(ear) if ear == self.ears => {
                 self.ask_power();
                 self.tell_setup();
