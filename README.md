@@ -39,8 +39,23 @@ Press **Session**. The pads show 8 tracks and 8 scenes.
 
 The Push 2 has its own place in the Set. The Push 3 does not move with it.
 
-One clip is the **own clip** of the Push 2: the one you picked, or else the one that plays on your track. Its pad is white
-for a moment each second.
+### Your track
+
+One track is **your track** on the Push 2. At the start it is the track that is selected on the Push 3 at that moment. After
+that it changes only when you pick another one on the Push 2. Its first device is your device until you pick another one.
+
+- If Live stands still for some seconds, for example while a big plugin loads, all this stays.
+- After a restart of Live, or with another Set, it starts again with the track that is selected then.
+- If your track is deleted, the track beside it is yours. The screen says `YOUR TRACK IS GONE`. If your device is deleted,
+  the next one on the track is yours: `YOUR DEVICE IS GONE`.
+- While your track records, you can go to **Session** and the recording goes on. If you pick another track, the pads play
+  that one. The screen says `NO MORE NOTES INTO THE CLIP ON` and the name of the track.
+
+### Your clip
+
+One clip is the **own clip** of the Push 2: the one you picked, or else the one that plays on your track. After **Stop Clip**
+it is still the one that played last: steps go into it, and **Record** starts it again with overdub. For a new clip, press
+**New**. The pad of the own clip is white for a moment each second.
 
 | Button | What it does with the own clip |
 |---|---|
@@ -77,8 +92,7 @@ Live can need some seconds. The screen says the name of the new track.
 
 ## Notes
 
-Press **Note**. The pads play the track that is picked on the Push 2, a MIDI track. It stays this track when you select
-another one on the Push 3.
+Press **Note**. The pads play [your track](#your-track), if it is a MIDI track.
 
 What the pads are depends on the track:
 
@@ -103,6 +117,8 @@ A Simpler inside a rack gets keys.
 | Touch strip | Pitch bend. With **Shift**: modulation |
 | First pedal | Sustain |
 | Second pedal | Record, with all pads. **Setup** can switch it off |
+
+**Layout**, **Octave**, **Accent** and **Repeat** work only in Note. In Session the screen says `ONLY IN NOTE`.
 
 Hold **Accent** or **Repeat** for longer to have it only so long. You can also press the button below the name of a track to
 play that one. **Session** shows the clips again.
@@ -141,6 +157,9 @@ single notes.
 | **Duplicate** | Copies it to the pad that you tap next. What was there is replaced |
 
 A pad that is on solo is blue, a muted one is dark yellow.
+
+The picked pad is the one that you tapped last on the Push 2, for each drum rack. Before that, it is the one that is
+selected in Live. If you select another pad on the Push 3, the steps on the Push 2 stay.
 
 ### Steps
 
@@ -204,7 +223,7 @@ the way to the device: track, rack, chain, device.
 |---|---|
 | Lock a device of this track | The button above its name |
 | Lock the first device of another track | The button below the name of the track |
-| Follow the Push 3 again | **Shift + Device** |
+| Let the knobs follow the Push 3 | **Shift + Device**: the device that is selected in Live on your track. Your track and the pads stay |
 | Go into a rack | Press the button of the locked rack again. You see its chains, the knobs are its macros |
 | Go into a chain | Press its button, then press it again |
 | Go out again | The first button, `< BACK` |
@@ -215,8 +234,7 @@ the way to the device: track, rack, chain, device.
 | Delete a device | Hold **Delete**, press the button above its name. **Undo** brings it back |
 | See more than 8 devices or chains | **Shift + Page** left and right |
 
-The lock stays when the device or its track is moved or gets a new name. It ends when one of them is deleted, and when
-Live restarts.
+The lock stays when the device or its track is moved or gets a new name.
 
 A yellow square beside a knob: its automation plays. A grey one: a hand has overridden the automation.
 
