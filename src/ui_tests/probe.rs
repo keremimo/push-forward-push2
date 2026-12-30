@@ -85,7 +85,7 @@ impl Pads for Beat {
     }
 
     fn score(&self, _: &Ctx) -> Score {
-        Score { cues: vec![Cue { beat: 0., note: 60, velocity: 90, length: 0.1 }], every: Some(0.25) }
+        Score { cues: vec![Cue { beat: 0., note: 60, velocity: 90, length: 0.1, slot: None }], every: Some(0.25) }
     }
 }
 
