@@ -357,3 +357,56 @@ fn no_note_hangs_whatever_comes_between() {
     }
     assert!(sounds.iter().all(|s| !s));
 }
+
+/// Does something in the middle of the first note that goes out: what another thread can do then.
+#[derive(Default)]
+struct Between(Log, Mutex<Option<Box<dyn FnOnce() + Send>>>);
+
+impl Sink for Between {
+    fn send(&self, kind: u8, data: [u8; 12]) {
+        self.0.send(kind, data);
+        let then = self.1.lock().unwrap().take();
+        if let Some(then) = then {
+            then();
+        }
+    }
+}
+
+impl Hands<Between> {
+    fn between(&self, f: impl FnOnce() + Send + 'static) {
+        *self.out.1.lock().unwrap() = Some(Box::new(f));
+    }
+
+    fn sounding(&self) -> Vec<u8> {
+        let all = Said(self.out.0.0.lock().unwrap().clone()).notes();
+        let last = |n: &u8| all.iter().rev().find(|e| e.0 == *n).is_some_and(|e| e.1 > 0);
+        (0..128).filter(last).collect()
+    }
+}
+
+/// Repeat comes on after the first note of a chord went out: the ear still has the old table for the second.
+#[test]
+fn a_chord_ends_when_the_pads_get_quiet_in_the_middle_of_it() {
+    let h = Arc::new(Hands::new(Between::default()));
+    let mut t = table();
+    t.more[0][0] = Some(100);
+    h.put(t);
+    let (theirs, quiet) = (h.clone(), Table { quiet: true, ..t });
+    h.between(move || theirs.put(quiet));
+    Ear::new(h.clone()).hear(ON, note(0, 90));
+    assert_eq!(h.sounding(), [0; 0]);
+}
+
+/// The player starts the note of a held pad, and the pad is let go right before it.
+#[test]
+fn a_repeated_note_ends_when_its_pad_is_let_go_in_between() {
+    let h = Arc::new(Hands::new(Between::default()));
+    h.put(Table { quiet: true, ..table() });
+    let mut ear = Ear::new(h.clone());
+    ear.hear(ON, note(0, 90));
+    h.start(PADS, 0, 40, 90, Some(1)); // the same note, so that its end goes out first
+    h.between(move || _ = ear.hear(OFF, note(0, 0)));
+    h.start_held(0, 0, 40, 90, Some(1));
+    h.stop(PADS);
+    assert_eq!(h.sounding(), [0; 0]);
+}
