@@ -105,6 +105,37 @@ pub fn refusal(kind: Option<Kind>, track: &str) -> Option<String> {
     Some(format!("NO {what} ON {on}"))
 }
 
+/// The own device is the drum rack of the track, or in it, or there is none: this is the number of the rack.
+fn rack(ctx: &Ctx) -> Option<u64> {
+    let device = ctx.set.device.get();
+    ctx.track()?.drum_rack.filter(|rack| device.is_none_or(|d| d.id == *rack || d.path.iter().any(|p| p.0 == *rack)))
+}
+
+/// The pad that was picked here gets it.
+fn pad(ctx: &Ctx, way: Way, other: bool, new: New) -> Option<u8> {
+    let picked = ctx.drum_pad.filter(|p| ctx.drum_pad_ours && Some(p.0) == rack(ctx))?;
+    (way == Way::Browse && !other && !new.kit).then_some(picked.1)
+}
+
+/// Why it is not loaded: a whole rack would go away for one sound. Live has one instrument in a chain, and takes the old
+/// one away for the new one, whatever effect is picked and wherever we want it.
+pub fn keeps(ctx: &Ctx, way: Way, other: bool, new: New) -> Option<&'static str> {
+    let track = ctx.track().filter(|t| t.kind == "midi")?;
+    if new.kit || !matches!(new.kind, Some(Kind::Instrument | Kind::Sample)) || pad(ctx, way, other, new).is_some() {
+        return None;
+    }
+    let beside = match &ctx.set.device {
+        Told::Waiting => return None,
+        told => told.get().filter(|d| !d.path.is_empty()).map_or(&track.devices, |d| &d.siblings),
+    };
+    let old = beside.iter().find(|x| there(x.kind) == Some(Kind::Instrument))?;
+    if old.drums || track.drum_rack == Some(old.id) {
+        let helps = way == Way::Browse && !other && rack(ctx) == Some(old.id);
+        return Some(if helps { "HIT A PAD FIRST" } else { "ONLY A KIT REPLACES A DRUM RACK" });
+    }
+    (new.kind == Some(Kind::Sample) && old.chains > 0).then_some("A SAMPLE REPLACES NO RACK")
+}
+
 /// The number is Live's, of a device.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Place {
@@ -168,20 +199,14 @@ pub fn place(ctx: &Ctx, way: Way, other: bool, mine: Option<Mine>, new: New) -> 
         kind => kind,
     };
     let device = ctx.set.device.get();
-    // the drum rack of the track, if the own device is the rack or in it
-    let rack = track.drum_rack.filter(|rack| device.is_none_or(|d| d.id == *rack || d.path.iter().any(|p| p.0 == *rack)));
-    if way == Way::Browse
-        && !other
-        && !new.kit
-        && let Some((_, note)) = ctx.drum_pad.filter(|p| ctx.drum_pad_ours && Some(p.0) == rack)
-    {
+    if let Some(note) = pad(ctx, way, other, new) {
         return Some(Place::Pad(note));
     }
     let on_track = Place::Track(track.name.clone());
     let Some(d) = device else {
         return Some(on_track);
     };
-    let around = d.path.iter().find(|p| new.kit && Some(p.0) == rack);
+    let around = d.path.iter().find(|p| new.kit && Some(p.0) == rack(ctx));
     let (id, name, old, inside, beside) = match around {
         // a kit is for the whole rack, never for the pad that the own device is on
         Some((id, name)) => (*id, name.clone(), Some(Kind::Instrument), false, &track.devices),

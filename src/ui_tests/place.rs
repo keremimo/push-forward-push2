@@ -208,13 +208,100 @@ fn a_drum_pad_gets_it() {
     s.run(25);
     s.device(7, "Kit");
     assert_eq!(s.place(), "ON PAD C1");
-    // Shift + Browse: the whole kit
+    // Shift + Browse: not the pad, and the kit stays
     s.press(Button::Shift);
     s.press(Button::Browse);
     s.b.release(Button::Shift);
     s.run(25);
-    assert_eq!(s.place(), "REPLACE Kit");
+    assert_eq!(s.place(), "ONLY A KIT REPLACES A DRUM RACK");
     s.press(Button::Browse);
     own(&mut s, 77);
     assert_ne!(s.place(), "ON PAD C1");
+}
+
+/// The page says it before the press, and the press does nothing.
+fn stays(s: &mut Shelf, why: &str, what: &str) {
+    assert_eq!((s.place(), s.page().place.tone), (why, Tone::No), "{what}");
+    assert_eq!([LOAD, STAY].map(|b| s.b.button(b.cc())), [0, 0], "{what}");
+    for b in [LOAD, STAY] {
+        s.press(b);
+        s.run(50);
+        assert_eq!((s.sent().len(), s.b.said().as_str(), s.is_open()), (0, why, true), "{what}");
+    }
+}
+
+const SOUNDS: [&[&str]; 5] = [
+    &["Drums", "Drum Hits", "Kick.wav"],
+    &["Drums", "Drum Sampler"],
+    &["Drums", "Drum Sampler", "Tight"],
+    &["Samples", "s0.wav"],
+    &["Instruments", "Analog"],
+];
+
+#[test]
+fn only_a_kit_takes_the_place_of_a_kit() {
+    let rack = || json!({"id": 7, "name": "808", "type": 1, "path": [], "params": []});
+    let eq = || json!({"id": 8, "name": "EQ", "type": 2, "path": [], "params": []});
+    for path in SOUNDS {
+        for device in [rack(), Value::Null] {
+            let mut s = with_pad(false, device);
+            s.walk(path);
+            stays(&mut s, "HIT A PAD FIRST", &format!("{path:?}"));
+            s.b.ui.ctx.drum_pad_ours = true;
+            s.run(25);
+            assert_eq!(s.place(), "ON PAD C1");
+        }
+        // a pad does not help here: Live takes the kit away, whatever effect is picked
+        let mut s = with_pad(true, eq());
+        s.walk(path);
+        stays(&mut s, "ONLY A KIT REPLACES A DRUM RACK", &format!("{path:?}"));
+        for device in [rack(), eq()] {
+            let mut s = with_pad(true, device);
+            s.press(Button::AddDevice);
+            s.walk(path);
+            stays(&mut s, "ONLY A KIT REPLACES A DRUM RACK", &format!("add {path:?}"));
+        }
+    }
+    for path in [&["Drums", "808 Core Kit"][..], &["Drums", "Drum Rack"]] {
+        let mut s = with_pad(false, rack());
+        s.walk(path);
+        assert_eq!(s.place(), "REPLACE 808");
+        s.press(LOAD);
+        assert_eq!(s.sent()[0]["replace"], 7);
+    }
+    // the sound of a pad is no kit
+    let sound = json!({"id": 41, "name": "Simpler", "type": 1, "params": [], "path": [{"id": 7, "name": "808"}, {"id": 31, "name": "Kick"}]});
+    let mut s = with_pad(false, sound);
+    s.walk(SOUNDS[0]);
+    assert_eq!(s.place(), "REPLACE Simpler");
+}
+
+#[test]
+fn a_sample_takes_the_place_of_no_rack() {
+    let rack = |device: u64| {
+        let mut s = on(1, "Layers");
+        let mut t = own("midi", &[(7, "Layers", 1), (8, "EQ", 2)]);
+        t["devices"][0]["chains"] = 2.into();
+        s.b.topic("own.track", t);
+        if device != 7 {
+            s.b.ui.ctx.pick_device(device);
+            s.run(25);
+            s.b.topic("own.device", json!({"id": device, "name": "EQ", "type": 2, "path": [], "params": []}));
+        }
+        s
+    };
+    for device in [7, 8] {
+        let mut s = rack(device);
+        s.walk(&["Samples", "s0.wav"]);
+        stays(&mut s, "A SAMPLE REPLACES NO RACK", &device.to_string());
+        for path in [&["Instruments", "Analog"][..], &["Sounds", "Bass", "Deep"]] {
+            let mut s = rack(device);
+            s.walk(path);
+            assert_eq!(s.place(), "REPLACE Layers", "{path:?}");
+        }
+    }
+    // a device in the rack is another thing
+    let mut s = in_a_rack(Button::Browse, 1, "Simpler");
+    s.walk(&["Samples", "s0.wav"]);
+    assert_eq!(s.place(), "REPLACE Simpler");
 }

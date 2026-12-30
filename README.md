@@ -263,6 +263,9 @@ The folders are beside each other. On the right of the picked folder you see wha
 | Buttons below the screen | **PREVIEW**, **CLOSE**, **LOAD**, **LOAD + STAY** |
 
 - A drum kit never goes onto a pad. It takes the place of the instrument of the track.
+- Only a kit or a drum rack takes the place of a drum rack. For one sound, the screen says `HIT A PAD FIRST`: hit the pad that
+  shall get it. **LOAD** does nothing before.
+- A sample never takes the place of a whole rack. An instrument or another rack can.
 - Live Sets are not loaded here. Open them on the Push 3.
 - To the left of **LOAD** you see what it does, for example `REPLACE Operator` or `AFTER EQ Eight`. If the track does not take
   what you picked, you see why.

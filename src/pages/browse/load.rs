@@ -71,7 +71,10 @@ impl Browse {
 
     /// Why the picked line does not go on the own track.
     pub(super) fn refusal(&self, ctx: &Ctx) -> Option<String> {
-        place::refusal(self.kind(), &ctx.track()?.kind)
+        let new = self.new_one()?;
+        place::refusal(new.kind, &ctx.track()?.kind).or_else(|| {
+            self.lists.line().filter(|l| l.loadable).and(place::keeps(ctx, self.way, self.other, new)).map(Into::into)
+        })
     }
 
     fn place(&self, ctx: &Ctx) -> Option<Place> {
