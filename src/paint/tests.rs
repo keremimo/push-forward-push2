@@ -4,8 +4,10 @@ use crate::model::Note;
 use crate::pages;
 use crate::pages::browse::{BrowseView, LineView, ListView, PlaceView, Tone};
 use crate::pages::choices::{Choice, ChoicesView};
+use crate::pages::clip::{ClipView, Tab as ClipTab};
 use crate::pages::device::{DeviceView, Tab};
 use crate::pages::mix::MixView;
+use crate::pages::row::RowView;
 use std::fs::File;
 use std::io::BufWriter;
 
@@ -108,6 +110,50 @@ fn choices(lists: usize, options: usize, picked: usize, text: &str) -> View {
     let option = |i: usize| if text.is_empty() { i.to_string() } else { text.into() };
     let options: Vec<_> = (0..options).map(option).collect();
     view(Body::Choices(ChoicesView { lists: (0..lists).map(|_| Choice::new("Name", &options, picked)).collect() }))
+}
+
+/// The first part with the picture, or how it starts.
+fn clip(audio: bool, launch: bool, text: &str) -> View {
+    let (loop_on, legato) = (Some(ClipTab::Switch("Loop", true)), Some(ClipTab::Switch("Legato", false)));
+    let warp = Some(ClipTab::Switch("Warp", true)).filter(|_| audio);
+    let front = [Some(ClipTab::Part("Clip", !launch)), Some(ClipTab::Part("Launch", launch))];
+    let back = if launch { [None, None, legato, None, None, None] } else { [loop_on, None, None, None, None, warp] };
+    let place = [("Start", "1.1.1"), ("End", "129.1.1"), ("Loop Start", "-1.4.1"), ("Loop Length", "128.0.0")];
+    let of = match (audio, launch) {
+        (true, false) => vec![("Gain", "-12.5 dB"), ("Pitch", "+12 st"), ("Fine", "-50 ct"), ("Warp Mode", "Complex Pro")],
+        (false, false) => vec![("Transpose", "+3 st"), ("Velocity", "113")],
+        _ => vec![("Launch", "Trigger"), ("Quantization", "Global"), ("Legato", "Off"), ("Color", "Magenta")],
+    };
+    let k =
+        |(n, t): (&str, &str)| Some(knob(if text.is_empty() { n } else { text }, if text.is_empty() { t } else { text }, 0.4));
+    let knobs = if launch {
+        [None, None].into_iter().chain(of.into_iter().map(k)).collect()
+    } else {
+        place.into_iter().chain(of).map(k).collect()
+    };
+    let notes = if audio { vec![] } else { roll().notes };
+    view(Body::Clip(ClipView {
+        tabs: front.into_iter().chain(back).collect(),
+        name: if text.is_empty() { "Bass 1".into() } else { text.into() },
+        color: 0x31_ADFF,
+        state: "OVERDUB",
+        none: None,
+        knobs,
+        roll: (!launch).then(|| Roll { notes, picked: vec![], ..roll() }),
+        marks: (0., 15.),
+        tracks: (0..8).map(|i| name(if text.is_empty() { "3-Audio" } else { text }, i)).collect(),
+    }))
+}
+
+fn no_clip(what: &'static str, hint: &'static str) -> View {
+    let v = clip(false, false, "");
+    let Body::Clip(c) = v.body else { unreachable!() };
+    view(Body::Clip(ClipView { none: Some((what, hint)), knobs: vec![], roll: None, name: String::new(), state: "", ..c }))
+}
+
+fn row(title: &str, line: &str, options: &[&str], picked: Option<usize>) -> View {
+    let options = options.iter().map(|o| o.to_string()).collect();
+    view(Body::Row(RowView { title: title.into(), line: line.into(), options, picked }))
 }
 
 /// As the SCALE page can be.
@@ -287,6 +333,35 @@ fn folders_do_not_overlap_and_what_is_picked_can_be_seen() {
 }
 
 #[test]
+fn clip_and_row_columns_do_not_overlap() {
+    let empty = draw(&mix(0, ""));
+    let words = |c: &Canvas, what: &str| {
+        for x in (120..960).step_by(120) {
+            // the picture goes over all columns
+            for y in (100..160).chain(0..20) {
+                assert_eq!(c.get(x, y), empty.get(x, y), "{what}: {x}, {y}");
+            }
+        }
+    };
+    for (audio, launch) in [(true, false), (false, false), (true, true)] {
+        for text in ["", LONG] {
+            words(&draw(&clip(audio, launch, text)), text);
+        }
+    }
+    let c = draw(&row(LONG, "x", &[LONG; 8], Some(3)));
+    assert!((120..960).step_by(120).all(|x| (130..160).all(|y| c.get(x, y) == GROUND)));
+}
+
+#[test]
+fn a_clip_without_a_length_does_not_stop_it() {
+    let mut v = clip(false, false, "");
+    if let Body::Clip(c) = &mut v.body {
+        (c.marks, c.roll) = ((f64::NAN, f64::INFINITY), Some(Roll { to: 0., ..roll() }));
+    }
+    draw(&v);
+}
+
+#[test]
 fn a_large_value_stays_on_the_screen() {
     let at = |column| {
         let c = draw(&View { big: Some((knob(LONG, "-12.5 dB", 0.7), column)), ..mix(8, "x") });
@@ -396,6 +471,29 @@ fn pages() {
         ("setup", setup()),
         ("user", view(Body::Say("USER MODE"))),
         ("choices", scale()),
+        ("clip-midi", clip(false, false, "")),
+        ("clip-audio", clip(true, false, "")),
+        ("clip-long", clip(true, false, LONG)),
+        ("clip-launch", clip(true, true, "")),
+        ("clip-none", no_clip("NO CLIP", "IN SESSION: HOLD SELECT AND TAP A CLIP, OR START ONE ON THIS TRACK")),
+        (
+            "fixed-length",
+            row(
+                "FIXED LENGTH",
+                "RECORD MAKES A NEW CLIP THIS LONG",
+                &["1 Beat", "2 Beats", "1 Bar", "2 Bars", "4 Bars", "8 Bars", "16 Bars", "32 Bars"],
+                Some(3),
+            ),
+        ),
+        (
+            "convert",
+            row(
+                "CONVERT",
+                "CLIP: Vocals   DRUM PAD: Snare   SIMPLER: Break",
+                &["Harmony", "Melody", "Drums", "Simpler", "Drum Rack", "Pad to Track", "Slices to Rack"],
+                None,
+            ),
+        ),
         ("big", View { big: Some((knob("3-Audio VOLUME", "-12.5 dB", 0.6), Some(2))), ..mix(8, "1-Serum 2") }),
         ("big-side", View { big: Some((knob("TEMPO", "120.00 BPM", 0.1), None)), ..device(8, "Cutoff") }),
         ("said", View { said: Some("THE PADS PLAY ONLY MIDI TRACKS".into()), ..mix(8, "1-Serum 2") }),

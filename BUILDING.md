@@ -9,6 +9,7 @@ never call each other. Both only know `Ctx` (`src/ctx.rs`).
 |---|---|
 | Page | `src/pages/NAME.rs` with `impl Page`, and a line in `pages::all`. What it shows: a struct, a line in `view::Body`, `src/paint/NAME.rs`, and a line in `paint::paint` |
 | Page with lists to choose from | The same, but its body is `ChoicesView`, and `choices::Hand` reads the buttons and knobs. No painter needed |
+| Page with up to 8 things to pick | Its body is `RowView`: the buttons below the screen pick. No painter needed |
 | Pad mode | `src/pads/NAME.rs` with `impl Pads`, and a line in `pads::all`. With `fits` it says for which own track it is. The first one that fits is on |
 | Value for a knob | A line in `ctx::What`. The compiler says where it is missing |
 
@@ -34,6 +35,7 @@ Return the value for a knob in `Page::knob`. Turning it, showing it large and se
 - `ctx.ask("clip", "double", json!({"clip_id": id}))` sends a command. The number it returns comes back in `News::Answer`. If you do not
   take a "no", the screen says it.
 - Name tracks, clips, devices and parameters by `id` (`track_ref(id)`), never by place. The place can be another one by now.
+- For edits of clips there are functions in `ctx/clips.rs`, for example `ctx.record()`. They also say what Live did.
 - Pick with `pick_track`, `pick_device`, `pick_clip`. The commands are in the PushHack documentation of PushForward.
 
 Delete with a knob, automation, and a finger on the knob work by themselves for each `ctx::What`. `Ctx::wipe` knows which

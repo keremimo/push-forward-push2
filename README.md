@@ -28,8 +28,52 @@ Press **Session**. The pads show 8 tracks and 8 scenes.
 | Stop a track | Hold **Stop Clip**, tap a pad of the track |
 | Stop all clips | **Shift + Stop Clip** |
 | See other tracks and scenes | Arrows. With **Shift**: 8 at a time |
+| See the whole Set | Hold **Session**. A pad is 8 x 8 clips. White: you are here. Green: clips play. Tap a pad to go there |
+| Pick a clip, but not start it | Hold **Select**, tap the pad. An empty pad: **Record** starts there |
+| Pick what your track has in a scene | Hold **Select**, press the scene button |
+| Delete a clip or a scene | Hold **Delete**, tap the pad or press the scene button |
+| Copy a clip | Hold **Duplicate**, tap the clip, then tap where the copy goes. A clip that is there is replaced |
+| Copy a clip to the next free pad | Hold **Duplicate**, tap the clip, let go |
+| Copy a scene | Hold **Duplicate**, press the scene button |
+| Quantize a clip | Hold **Quantize**, tap the pad |
 
 The Push 2 has its own place in the Set. The Push 3 does not move with it.
+
+One clip is the **own clip** of the Push 2: the one you picked, or else the one that plays on your track. Its pad is white
+for a moment each second.
+
+| Button | What it does with the own clip |
+|---|---|
+| **Record** | On an empty pad that you picked: records a new clip. On a MIDI clip: overdub on and off. Without a clip: records in the Session. The track must be armed: press **Note** first for a MIDI track |
+| **Fixed Length** | On: a new clip gets a fixed length. Hold it to choose from 1 beat to 32 bars with the buttons below the screen |
+| **New** | Stops the track and picks its next empty pad for **Record** |
+| **Duplicate** | Copies it to the next free pad |
+| **Double Loop** | Makes the loop twice as long, with its notes |
+| **Quantize** | Quantizes it. Hold it for half a second: a page with grid, amount, quantize while you record, and count-in |
+| **Convert** | A page with what Live can make of it, see "Convert" |
+| **Automate** | Records automation, on and off. With **Shift**: brings back automation that you changed by hand. With **Delete**: deletes all automation of the clip when you let go |
+
+## The Clip page
+
+![The Clip page: notes, start, end, loop, transpose and velocity](docs/clip.png)
+
+Press **Clip**. The picture shows the notes, the loop and where the clip plays. One step of a knob is a beat. With **Shift**:
+a sixteenth.
+
+- **Clip**: start, end, and the start and length of the loop. **Loop** turns the loop on and off.
+- MIDI clip: **Transpose** moves all notes. **Velocity** makes all notes in the picture louder or softer. One turn is one Undo.
+- Audio clip: gain, pitch, fine pitch and warp mode. **Warp** turns warp on and off.
+- **Launch**: how the clip starts, its quantization, legato, and its color.
+
+## Convert
+
+Press **Convert**, then a button below the screen.
+
+- An audio clip: a new track with its harmony, melody or drums as notes, or with the clip in a Simpler or a Drum Rack.
+- The selected pad of a drum rack on your track: a track of its own.
+- A Simpler with slices on your track: a Drum Rack.
+
+Live can need some seconds. The screen says the name of the new track.
 
 ## Notes
 
@@ -138,8 +182,8 @@ The folders are beside each other. On the right of the picked folder you see wha
 
 | Control | What it does |
 |---|---|
-| **Play** | Starts and stops Live |
-| **Record** | Records in the Session. With **Shift**: in the arrangement |
+| **Play** | Starts and stops Live. With **Shift**: plays from the start |
+| **Record** | See "Clips". With **Shift**: records in the arrangement |
 | **Undo** | With **Shift**: redo |
 | **Metronome**, **Tap Tempo** | As on the Push 3 |
 | Tempo knob | 1 BPM a step. With **Shift**: 0.1 |
@@ -186,7 +230,8 @@ You can plug in the power supply at any time. The lights get bright a few second
 ## What it does not do
 
 - It has no step sequencer, no drum layout and no Repeat.
-- It makes no new clips. An empty pad does nothing.
+- An empty pad does nothing until you pick it with **Select**.
+- The count-in is only shown if this Live does not let the add-on set it.
 - The swing knob and the second pedal do nothing.
 
 ## Build it

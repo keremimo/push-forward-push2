@@ -41,6 +41,12 @@ impl Held {
         self.buttons.iter().find(|d| d.button == b).map(|d| d.since)
     }
 
+    /// It is held so long now, and nobody used it. Says so once.
+    pub fn long(&mut self, b: Button, now: Duration, long: Duration) -> bool {
+        let long = self.buttons.iter().any(|d| d.button == b && !d.used && now >= d.since + long);
+        long && self.with(b)
+    }
+
     pub(crate) fn press(&mut self, button: Button, now: Duration) {
         self.release(button, now); // that release was lost
         self.buttons.push(Down { button, since: now, used: false });

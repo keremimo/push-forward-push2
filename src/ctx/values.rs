@@ -1,6 +1,7 @@
 //! All values that a knob or a button can change, in one place: what Live says of them, and what we send. A new one: one
 //! more line in `What` or `Switch`, and the compiler says where it is missing.
 
+use super::clip_values::{COUNT_IN, Field, RECORD_GRIDS};
 use super::own::track_ref;
 use super::{Ask, Ctx};
 use crate::model::{Chain, Param, Track};
@@ -18,6 +19,11 @@ pub enum What {
     Send(u64, usize),
     /// Of the own device.
     Param(u64),
+    /// Of the own clip.
+    Clip(u64, Field),
+    /// Out of [`RECORD_GRIDS`] and [`COUNT_IN`].
+    RecordQuantize,
+    CountIn,
 }
 
 /// What a button turns on and off.
@@ -35,6 +41,7 @@ pub enum Switch {
     /// Chains of the own rack.
     ChainMute(u64),
     ChainSolo(u64),
+    Automation,
 }
 
 fn bpm(v: f64) -> String {
@@ -46,7 +53,7 @@ fn words(what: What, v: f64) -> Option<String> {
     let db = |zero: f64| (v >= 0.4).then(|| format!("{:.1} dB", (v - zero) * 40. + 0.)); // + 0.: no "-0.0"
     match what {
         What::Tempo => Some(bpm(v)),
-        What::Param(_) => None,
+        What::Param(_) | What::Clip(..) | What::RecordQuantize | What::CountIn => None,
         What::Master | What::Volume(_) => db(0.85),
         What::Send(..) => db(1.),
         What::Pan(_) => Some(match (v * 50.).round() as i32 {
@@ -81,6 +88,22 @@ impl Ctx {
             What::Pan(t) => self.find_track(t)?.pan.clone(),
             What::Send(t, i) => self.find_track(t)?.sends.iter().find(|s| s.index == i).cloned(),
             What::Param(id) => self.set.device.get()?.params.iter().find(|p| p.id == id).cloned(),
+            What::Clip(id, f) => self.clip_param(id, f),
+            What::RecordQuantize => Some(self.setting(what, self.set.transport.record_quantize, RECORD_GRIDS.len())),
+            What::CountIn => Some(self.setting(what, self.set.transport.count_in, COUNT_IN.len())),
+        }
+    }
+
+    /// One of a list of Live's.
+    fn setting(&self, what: What, n: usize, count: usize) -> Param {
+        let (v, max) = (n.min(count - 1) as f64, (count - 1) as f64);
+        Param { v, max, text: self.clip_words(what, v).unwrap_or_default(), whole: true, enabled: true, ..Param::default() }
+    }
+
+    /// Sets it to this value, as a knob would.
+    pub fn put(&mut self, what: What, v: f64) {
+        if let Some(p) = self.param(what) {
+            self.turns.add(what, &p, v - self.shown(what, p.v), self.now);
         }
     }
 
@@ -93,7 +116,7 @@ impl Ctx {
             What::Volume(t) => format!("{} VOLUME", track(t)),
             What::Pan(t) => format!("{} PAN", track(t)),
             What::Send(t, i) => format!("{} SEND {}", track(t), char::from(b'A' + (i % 26) as u8)),
-            What::Param(_) => self.param(what).map_or_else(String::new, |p| p.name),
+            _ => self.param(what).map_or_else(String::new, |p| p.name),
         }
     }
 
@@ -102,6 +125,9 @@ impl Ctx {
         let Some(p) = self.param(what) else {
             return;
         };
+        if self.turn_clip(what, &p, steps) {
+            return;
+        }
         if what == What::Tempo {
             self.turns.add(what, &p, f64::from(steps) * if fine { 0.1 } else { 1. }, self.now);
         } else {
@@ -119,11 +145,12 @@ impl Ctx {
         let p = self.param(what)?;
         let v = self.shown(what, p.v);
         let item = || p.items.get((v - p.min).round() as usize).cloned();
-        let text = if v == p.v { None } else { words(what, v).or_else(item) };
+        let new = || self.clip_words(what, v).or_else(item).or_else(|| words(what, v));
+        let text = if v == p.v { None } else { new() };
         Some(Knob {
             name: p.name,
             text: text.unwrap_or(p.text),
-            at: (v - p.min) / (p.max - p.min),
+            at: if p.max > p.min { (v - p.min) / (p.max - p.min) } else { 0. },
             middle: p.min == -p.max,
             on: p.enabled,
         })
@@ -150,6 +177,15 @@ impl Ctx {
                 What::Pan(t) => mixer(track_ref(t), json!({"pan": v})),
                 What::Send(t, i) => mixer(track_ref(t), json!({"send": {"index": i, "value": v}})),
                 What::Param(id) => ("device", "set_param", json!({"param_id": id, "value": v, "turn": true})),
+                What::Clip(id, f) => match self.clip_set(id, f, v) {
+                    Some(m) => ("clip", "set", m),
+                    None => {
+                        self.turns.answered(what);
+                        continue;
+                    }
+                },
+                What::RecordQuantize => ("transport", "set", json!({"record_quantize": v as i64})),
+                What::CountIn => ("transport", "set", json!({"count_in": v as i64})),
             };
             self.ask_as(Ask::Turn(what, v), ns, cmd, more);
         }
@@ -163,6 +199,9 @@ impl Ctx {
                 return;
             }
             What::Param(_) => return self.was_reset(what, answer),
+            What::Clip(id, f) => return self.clip_took(id, f, v),
+            What::RecordQuantize => return self.set.transport.record_quantize = v as usize,
+            What::CountIn => return self.set.transport.count_in = v as usize,
             What::Master => self.set.tracks.master.as_mut().and_then(|m| m.volume.as_mut()),
             What::Volume(t) => self.find_mut(t).and_then(|t| t.volume.as_mut()),
             What::Pan(t) => self.find_mut(t).and_then(|t| t.pan.as_mut()),
@@ -195,6 +234,7 @@ impl Ctx {
             Switch::Device(id) => return self.states_of(id).into_iter().next(),
             Switch::ChainMute(id) => &mut self.chain_mut(id)?.mute,
             Switch::ChainSolo(id) => &mut self.chain_mut(id)?.solo,
+            Switch::Automation => &mut self.set.transport.automation,
         })
     }
 
@@ -235,6 +275,7 @@ impl Ctx {
             Switch::Device(id) => ("device", "set_active", json!({"device_id": id, "on": on})),
             Switch::ChainMute(id) => chain(id, "mute"),
             Switch::ChainSolo(id) => chain(id, "solo"),
+            Switch::Automation => ("transport", "set", json!({"automation": on})),
         };
         self.ask_as(Ask::Switch(what, on), ns, cmd, more);
     }

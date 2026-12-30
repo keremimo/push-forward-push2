@@ -54,6 +54,21 @@ impl<K: Copy + Eq> Turns<K> {
         }
     }
 
+    /// To the next multiple of `size`, and on, one for each `per` steps.
+    pub fn jump(&mut self, k: K, p: &Param, steps: i8, (size, per): (f64, i32), now: Duration) {
+        self.change(k, p, now, |t| {
+            t.rest += i32::from(steps);
+            let n = t.rest / per;
+            t.rest %= per;
+            let at = t.v / size;
+            match n {
+                0 => 0.,
+                1.. => ((at + 1e-6).floor() + f64::from(n)) * size - t.v,
+                _ => ((at - 1e-6).ceil() + f64::from(n)) * size - t.v,
+            }
+        });
+    }
+
     pub fn add(&mut self, k: K, p: &Param, by: f64, now: Duration) {
         self.change(k, p, now, |_| by);
     }
@@ -138,6 +153,22 @@ mod tests {
         t.turn(1, &param(0., 100.), -3, true, ms(0));
         close(t.shown(1, 50., ms(0)), 50.2);
         close(t.shown(2, 7., ms(0)), 7.); // another one
+    }
+
+    #[test]
+    fn a_jump_ends_on_a_multiple() {
+        let mut t = Turns::default();
+        let p = Param { v: 0.37, ..param(-8., 8.) };
+        t.jump(1, &p, 3, (1., 4), ms(0));
+        close(t.shown(1, 9., ms(0)), 0.37); // too few steps
+        t.jump(1, &p, 1, (1., 4), ms(0));
+        close(t.shown(1, 9., ms(0)), 1.);
+        t.jump(1, &p, -4, (0.25, 4), ms(0));
+        close(t.shown(1, 9., ms(0)), 0.75);
+        t.jump(2, &p, -4, (1., 4), ms(0));
+        close(t.shown(2, 9., ms(0)), 0.);
+        t.jump(2, &p, 100, (1., 4), ms(0));
+        close(t.shown(2, 9., ms(0)), 8.);
     }
 
     #[test]

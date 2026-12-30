@@ -3,8 +3,12 @@
 
 pub mod browse;
 pub mod choices;
+pub mod clip;
+pub mod convert;
 pub mod device;
 pub mod mix;
+pub mod quantize;
+pub mod row;
 pub mod setup;
 
 use crate::ctx::{Ctx, EIGHT, News, Switch, What};
@@ -61,8 +65,14 @@ pub trait Page {
 
 /// The first one is there at the first start.
 pub fn all(ctx: &mut Ctx) -> Vec<Box<dyn Page>> {
-    let mut all: Vec<Box<dyn Page>> =
-        vec![Box::new(mix::Mix::new(ctx)), Box::new(device::DevicePage::default()), Box::new(setup::SetupPage::default())];
+    let mut all: Vec<Box<dyn Page>> = vec![
+        Box::new(mix::Mix::new(ctx)),
+        Box::new(device::DevicePage::default()),
+        Box::new(clip::ClipPage::default()),
+        Box::new(quantize::Quantize::default()),
+        Box::new(convert::Convert::default()),
+        Box::new(setup::SetupPage::default()),
+    ];
     all.extend(browse::Way::ALL.map(|w| Box::new(browse::Browse::new(w)) as Box<dyn Page>));
     all
 }

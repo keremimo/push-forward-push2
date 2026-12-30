@@ -38,7 +38,7 @@ impl Page for Probe {
     fn input(&mut self, ctx: &mut Ctx, i: Input) -> bool {
         self.heard.borrow_mut().push(i);
         if i == Input::Press(Button::Clip) {
-            ctx.held.with(Button::Quantize);
+            return ctx.held.with(Button::Quantize);
         }
         self.takes.contains(&i)
     }
@@ -91,8 +91,7 @@ impl Pads for Beat {
 
 fn bench(p: Probe) -> Bench {
     let mut ctx = Ctx::new(&Value::Null);
-    let mut pages = pages::all(&mut ctx);
-    pages.push(Box::new(p));
+    let pages = pages_with(&mut ctx, p);
     let mut pads = pads::all(&mut ctx);
     pads.insert(1, Box::new(Beat));
     Bench::with(Ui::with(ctx, pages, pads)).start()

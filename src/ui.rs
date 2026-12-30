@@ -3,6 +3,7 @@
 
 use crate::alone;
 use crate::ctx::{Ctx, Held, News, Pad, Switch, What};
+use crate::edit;
 use crate::keys::{Button, Enc, Input};
 use crate::lights::{BLUE, GREEN, Lamp, Lamps, Lights, RED, WHITE, YELLOW};
 use crate::pads::{self, Pads};
@@ -141,6 +142,10 @@ impl Ui {
                 if self.ready() {
                     self.pages[self.page].tick(&mut self.ctx);
                     self.pads[self.pad].tick(&mut self.ctx);
+                    edit::tick(&mut self.ctx);
+                    if let Some(i) = self.ctx.open.take().and_then(|b| self.pages.iter().position(|p| p.button() == b)) {
+                        self.open(i);
+                    }
                 }
             }
         }
@@ -195,12 +200,13 @@ impl Ui {
 
     /// Page, pads, and then the rest. True: somebody took it.
     fn pass(&mut self, i: Input) -> bool {
-        if i == Input::Press(Button::Automate) && self.ctx.held.is(Button::Delete) {
-            return true; // Delete, Automate and a knob: see `Ctx::wipe`
-        }
         let of_pads =
             matches!(i, Input::Pad { .. } | Input::Pressure { .. } | Input::PressureAll(_) | Input::Press(Button::Scene(_)));
-        (!of_pads && self.pages[self.page].input(&mut self.ctx, i)) || self.pads[self.pad].input(&mut self.ctx, i) || self.rest(i)
+        edit::first(&mut self.ctx, i)
+            || (!of_pads && self.pages[self.page].input(&mut self.ctx, i))
+            || self.pads[self.pad].input(&mut self.ctx, i)
+            || edit::input(&mut self.ctx, i)
+            || self.rest(i)
     }
 
     fn rest(&mut self, i: Input) -> bool {
@@ -249,8 +255,10 @@ impl Ui {
                 self.user = true;
                 (ctx.held, self.finger) = (Held::default(), None); // their end goes to the other port
             }
+            Button::Play if shift => _ = ctx.ask("transport", "play", json!({"from": 0.0})),
             Button::Play => _ = ctx.ask("transport", "play_toggle", json!({})),
-            Button::Record => ctx.switch(if shift { Switch::RecordMode } else { Switch::SessionRecord }),
+            Button::Record if shift => ctx.switch(Switch::RecordMode),
+            Button::Record => ctx.record(),
             Button::Undo => _ = ctx.ask("transport", if shift { "redo" } else { "undo" }, json!({})),
             Button::Metronome => ctx.switch(Switch::Metronome),
             Button::TapTempo => _ = ctx.ask("transport", "tap_tempo", json!({})),
@@ -260,9 +268,7 @@ impl Ui {
             }
             _ => {
                 if let Some(i) = self.pages.iter().position(|p| p.button() == b) {
-                    self.ctx.again = i == self.page;
-                    self.show(i);
-                    self.pages[i].open(&mut self.ctx);
+                    self.open(i);
                 } else if self.pads.iter().any(|p| p.button() == b) {
                     self.mode = b;
                     self.fit();
@@ -274,6 +280,12 @@ impl Ui {
             }
         }
         true
+    }
+
+    fn open(&mut self, page: usize) {
+        self.ctx.again = page == self.page;
+        self.show(page);
+        self.pages[page].open(&mut self.ctx);
     }
 
     fn show(&mut self, page: usize) {
@@ -357,7 +369,7 @@ impl Ui {
                 _ if self.user => Body::Say("USER MODE"),
                 State::Away => Body::Say("LIVE IS NOT THERE"),
                 State::Old => Body::Say("UPDATE PUSHFORWARD, THEN RESTART LIVE"),
-                State::Ready => self.pages[self.page].body(ctx),
+                State::Ready => edit::body(ctx).unwrap_or_else(|| self.pages[self.page].body(ctx)),
             },
             big: self.finger.and_then(big),
             master: ctx.knob(What::Master),
@@ -376,8 +388,10 @@ impl Ui {
         let mut l = Lamps::new(self.power.map_or(Power::Usb, |p| p.0)); // until we know: the careful one
         if self.ready() {
             self.buttons(&mut l);
+            edit::lamps(&self.ctx, &mut l);
             self.pads[self.pad].lamps(&self.ctx, &mut l);
             self.pages[self.page].lamps(&self.ctx, &mut l);
+            edit::over(&self.ctx, &mut l);
             l.set(Button::User, Lamp::Low, WHITE);
         } else if self.user {
             l.set(Button::User, Lamp::On, WHITE);

@@ -3,9 +3,11 @@
 
 mod browse;
 mod choices;
+mod clip;
 mod device;
 mod mix;
 pub mod notes;
+mod row;
 mod setup;
 
 use crate::view::{Body, Knob, Name, View};
@@ -117,6 +119,8 @@ pub fn paint(c: &mut Canvas, v: &View) {
         Body::Choices(c) => choices::draw(&mut p, c),
         Body::Browse(b) => browse::draw(&mut p, b),
         Body::Setup(s) => setup::draw(&mut p, s),
+        Body::Clip(c) => clip::draw(&mut p, c),
+        Body::Row(r) => row::draw(&mut p, r),
     }
     about(&mut p, v);
     if let Some((k, column)) = &v.big {

@@ -16,13 +16,13 @@ impl Ctx {
         let plays = clip.is_some() && clip == self.track().and_then(|t| t.clip); // only then `auto` is about this clip
         let seen = plays && p.auto > 0 && self.set.clip.get().is_some_and(|c| c.automation);
         if self.held.with(Button::Automate) || seen {
-            self.clear_automation(what, clip);
+            self.clear_one(what, clip);
         } else {
             self.reset(what, &p);
         }
     }
 
-    fn clear_automation(&mut self, what: What, clip: Option<u64>) {
+    fn clear_one(&mut self, what: What, clip: Option<u64>) {
         let Some(clip) = clip else {
             return self.say("NO CLIP");
         };

@@ -1,5 +1,7 @@
 //! What we know of Live, and what of it is ours. Pages and pads get this, and never each other.
 
+mod clip_values;
+mod clips;
 mod held;
 mod kept;
 mod master;
@@ -7,15 +9,20 @@ mod own;
 mod values;
 mod wipe;
 
+pub use clip_values::{COUNT_IN, Field, RECORD_GRIDS};
+pub use clips::{BLOCK, GRIDS, LENGTHS};
 pub use held::{Held, Pad};
 pub use kept::Kept;
 pub use own::{Told, track_ref};
 pub use values::{Switch, What};
 
 use crate::clock::Clock;
+use crate::keys::Button;
 use crate::model::{self, Device, Notes, OwnClip, OwnTrack, PlayPos, Scale, Tracks, Transport, Window};
 use crate::power::Power;
 use crate::turn::Turns;
+use clip_values::Slide;
+use clips::{Clips, Edit};
 use own::Own;
 use push_app::LiveMsg;
 use push_app::script::{Heard, Refused, Script, State, ToLive};
@@ -64,6 +71,8 @@ enum Ask {
     Own,
     /// The input of this track.
     Take(u64),
+    Edit(Edit),
+    Slide(Field),
 }
 
 /// The own track gets our port as its input while the pads play it.
@@ -119,6 +128,11 @@ pub struct Ctx {
     /// For `Page::open`: the page was on the screen already.
     pub again: bool,
     left: bool,
+    pub(crate) clips: Clips,
+    transpose: Slide,
+    velocity: Slide,
+    /// The page of this button shall open.
+    pub open: Option<Button>,
 }
 
 impl Ctx {
@@ -147,6 +161,10 @@ impl Ctx {
             drum_pad: None,
             again: false,
             left: false,
+            clips: Clips::default(),
+            transpose: Slide::default(),
+            velocity: Slide::default(),
+            open: None,
         }
     }
 
@@ -229,6 +247,7 @@ impl Ctx {
         if self.script.tick(self.now) {
             self.away();
         }
+        self.look_for_made();
     }
 
     /// The Push 2 is gone. What is ours stays, for a loose cable.
@@ -245,6 +264,8 @@ impl Ctx {
         self.asked.clear();
         self.own.sent.clear();
         self.wanted.clear();
+        self.clips = Clips::default();
+        (self.transpose, self.velocity) = Default::default();
     }
 
     /// Live went or came: another Set can be open.
@@ -281,6 +302,7 @@ impl Ctx {
             "own.window" => {
                 self.set.window = model::window(data);
                 self.go(0, 0); // the Set can be smaller now
+                self.look_in_slot();
             }
             "tracks" => {
                 self.set.tracks = model::tracks(data);
@@ -322,6 +344,15 @@ impl Ctx {
                     self.sounds_along(track, &answer["also"]);
                 }
                 self.taken(track, data.err());
+            }
+            (Ask::Edit(e), data) => self.edited(e, data),
+            (Ask::Slide(f), data) => self.slid(f, data.err()),
+            (Ask::Turn(what @ (What::Clip(..) | What::RecordQuantize | What::CountIn), _), Err(no)) => {
+                self.turns.retain(|w| w != what); // back to what Live has
+                match (what, no.code.as_str()) {
+                    (What::CountIn, "refused") => self.say("SET THE COUNT-IN ON THE PUSH 3"),
+                    _ => self.say_no(&no),
+                }
             }
             (Ask::Own, Ok(_)) | (Ask::Switch(..), Ok(_)) => {}
             (Ask::Turn(what, v), Ok(answer)) => self.took(what, v, &answer),
@@ -415,6 +446,7 @@ impl Ctx {
             self.script.topics(&all);
             if on {
                 self.send_turns();
+                self.send_slides();
             }
             self.send_take(plays.filter(|_| on));
         }

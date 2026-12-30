@@ -60,9 +60,8 @@ impl Page for Guest {
 
 fn bench() -> (Bench, Rc<RefCell<Vec<&'static str>>>) {
     let mut ctx = Ctx::new(&Value::Null);
-    let mut pages = pages::all(&mut ctx);
     let log = Rc::default();
-    pages.push(Box::new(Guest { log: Rc::clone(&log), asked: None }));
+    let pages = pages_with(&mut ctx, Guest { log: Rc::clone(&log), asked: None });
     let pads = pads::all(&mut ctx);
     (Bench::with(Ui::with(ctx, pages, pads)).start(), log)
 }
