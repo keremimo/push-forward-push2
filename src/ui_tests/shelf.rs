@@ -9,18 +9,38 @@ pub(super) struct Item {
     inside: Vec<Item>,
     loadable: bool,
     device: bool,
+    /// What the script says of it. Of a root: its name in every language.
+    pub kind: Option<&'static str>,
 }
 
+const ROOTS: [(&str, &str); 10] = [
+    ("Sounds", "sounds"),
+    ("Drums", "drums"),
+    ("Instruments", "instruments"),
+    ("Audio Effects", "audio_effects"),
+    ("MIDI Effects", "midi_effects"),
+    ("Max for Live", "max_for_live"),
+    ("Plug-Ins", "plugins"),
+    ("Samples", "samples"),
+    ("Packs", "packs"),
+    ("User Library", "user_library"),
+];
+const ENDINGS: [(&str, &str); 6] =
+    [("adg", "preset"), ("adv", "preset"), ("wav", "sample"), ("alc", "clip"), ("mid", "midi_file"), ("als", "set")];
+
 pub(super) fn folder(name: &str, inside: Vec<Item>) -> Item {
-    Item { name: name.into(), inside, loadable: false, device: false }
+    let kind = ROOTS.iter().find(|r| r.0 == name).map(|r| r.1);
+    Item { name: name.into(), inside, loadable: false, device: false, kind }
 }
 
 pub(super) fn file(name: &str) -> Item {
-    Item { name: name.into(), inside: vec![], loadable: true, device: false }
+    let kind = ENDINGS.iter().find(|e| name.ends_with(e.0)).map(|e| e.1);
+    Item { name: name.into(), inside: vec![], loadable: true, device: false, kind }
 }
 
-fn a_device(name: &str, presets: &[&str]) -> Item {
-    Item { name: name.into(), inside: presets.iter().map(|p| file(p)).collect(), loadable: true, device: true }
+pub(super) fn a_device(name: &str, kind: &'static str, presets: &[&str]) -> Item {
+    let inside = presets.iter().map(|p| file(p)).collect();
+    Item { name: name.into(), inside, loadable: true, device: true, kind: Some(kind) }
 }
 
 fn many(n: usize) -> Vec<Item> {
@@ -42,9 +62,18 @@ impl Shop {
         let roots = vec![
             folder("Sounds", vec![bass, folder("Pads", vec![file("Air.adg")]), folder("Void", vec![])]),
             folder("Drums", vec![file("808 Core Kit.adg")]),
-            folder("Instruments", vec![a_device("Analog", &["Fat.adv"]), a_device("Operator", &["Bell.adv", "Bright.adv"])]),
-            folder("Audio Effects", vec![a_device("Echo", &[]), a_device("Reverb", &["Hall.adv"])]),
-            folder("MIDI Effects", vec![a_device("Arpeggiator", &[])]),
+            folder(
+                "Instruments",
+                vec![
+                    a_device("Analog", "instrument", &["Fat.adv"]),
+                    a_device("Operator", "instrument", &["Bell.adv", "Bright.adv"]),
+                ],
+            ),
+            folder(
+                "Audio Effects",
+                vec![a_device("Echo", "audio_effect", &[]), a_device("Reverb", "audio_effect", &["Hall.adv"])],
+            ),
+            folder("MIDI Effects", vec![a_device("Arpeggiator", "midi_effect", &[])]),
             folder("Max for Live", vec![folder("Max Audio Effect", vec![file("LFO.amxd")]), folder("Max Instrument", vec![])]),
             folder("Samples", many(350)),
             folder("Packs", vec![folder("A", vec![folder("B", vec![folder("C", vec![folder("D", vec![file("E.adg")])])])])]),
@@ -79,8 +108,12 @@ impl Shop {
         let first = self.next;
         self.next += part.len().max(1) as u64;
         let line = |(i, x): (u64, &Item)| {
-            json!({"item": first + i, "name": x.name, "folder": !x.loadable || (x.device && !x.inside.is_empty()),
-                   "loadable": x.loadable, "device": x.device})
+            let mut v = json!({"item": first + i, "name": x.name, "folder": !x.loadable || (x.device && !x.inside.is_empty()),
+                   "loadable": x.loadable, "device": x.device});
+            if let Some(kind) = x.kind {
+                v[if ask["item"].is_null() { "key" } else { "kind" }] = kind.into();
+            }
+            v
         };
         let items: Vec<_> = (0..).zip(&part).map(line).collect();
         self.pages.push((first, part));
@@ -119,7 +152,8 @@ impl Shelf {
         b.topic("own.track", own(kind, devices));
         let mut s = Self { b, shop: Shop::new(), log: vec![], opened: vec![], open: vec![], slow: false };
         s.press(button);
-        let first = devices.first().map_or(Value::Null, |d| json!({"id": d.0, "name": d.1, "path": [], "params": []}));
+        let first =
+            devices.first().map_or(Value::Null, |d| json!({"id": d.0, "name": d.1, "type": d.2, "path": [], "params": []}));
         s.b.topic("own.device", first);
         s
     }
@@ -172,6 +206,10 @@ impl Shelf {
             let sent = self.b.wait_all(25);
             self.hear(sent);
         }
+    }
+
+    pub fn place(&self) -> &str {
+        &self.page().place.text
     }
 
     pub fn page(&self) -> &BrowseView {

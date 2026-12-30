@@ -122,6 +122,8 @@ pub struct Device {
     pub id: u64,
     pub name: String,
     pub class: String,
+    /// As in [`OnTrack`].
+    pub kind: u8,
     pub on: bool,
     /// From the track down to this one: rack, chain, rack, chain, by number and name. Empty: it is on the track itself.
     pub path: Vec<(u64, String)>,
@@ -271,12 +273,16 @@ pub fn window(v: &Value) -> Window {
     }
 }
 
+fn device_kind(v: &Value) -> u8 {
+    v["type"].as_u64().unwrap_or(0).min(9) as u8
+}
+
 fn on_track(v: &Value) -> OnTrack {
     OnTrack {
         id: id(v),
         name: text(&v["name"]),
         class: text(&v["class"]),
-        kind: v["type"].as_u64().unwrap_or(0).min(9) as u8,
+        kind: device_kind(v),
         on: v["on"].as_bool() != Some(false),
         chains: count(&v["chains"]),
         drums: yes(&v["drums"]),
@@ -314,6 +320,7 @@ pub fn device(v: &Value) -> Option<Device> {
         id: id(v),
         name: text(&v["name"]),
         class: text(&v["class"]),
+        kind: device_kind(v),
         on: v["on"].as_bool() != Some(false),
         path: list(&v["path"]).iter().map(|p| (id(p), text(&p["name"]))).collect(),
         params: list(&v["params"]).iter().filter_map(param).collect(),

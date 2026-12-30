@@ -1,6 +1,6 @@
 //! What the page has Live do: load, play a preview, make a track. And Live's answers.
 
-use super::place::{self, Kind, Mine, Place};
+use super::place::{self, Kind, Mine, New, Place};
 use super::{Browse, PlaceView, Tone, Way, shown};
 use crate::ctx::{Answer, Ctx, track_ref};
 use crate::model;
@@ -59,8 +59,14 @@ impl Browse {
         self.listen = Some(now + LISTEN);
     }
 
+    /// The picked line.
+    fn new_one(&self) -> Option<New> {
+        let at = self.lists.at();
+        Some(New::of(&self.lists.path(at), self.lists.root(at), self.lists.line()?))
+    }
+
     fn kind(&self) -> Option<Kind> {
-        place::kind(&self.lists.path(self.lists.at()), &self.lists.line()?.name)
+        self.new_one()?.kind
     }
 
     /// Why the picked line does not go on the own track.
@@ -69,7 +75,7 @@ impl Browse {
     }
 
     fn place(&self, ctx: &Ctx) -> Option<Place> {
-        place::place(ctx, self.way, self.other, self.mine, self.kind())
+        place::place(ctx, self.way, self.other, self.mine, self.new_one()?)
     }
 
     pub(super) fn can_load(&self, ctx: &Ctx) -> bool {

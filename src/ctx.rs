@@ -146,6 +146,8 @@ pub struct Ctx {
     pub times: u32,
     /// The drum pad that is picked: Live's number of its rack, and its note.
     pub drum_pad: Option<(u64, u8)>,
+    /// It was picked here, and is not only what Live had selected.
+    pub drum_pad_ours: bool,
     /// For `Page::open`: the page was on the screen already.
     pub again: bool,
     left: bool,
@@ -189,6 +191,7 @@ impl Ctx {
             said: None,
             times: 0,
             drum_pad: None,
+            drum_pad_ours: false,
             again: false,
             left: false,
             clips: Clips::default(),

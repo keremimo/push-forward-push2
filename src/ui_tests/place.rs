@@ -1,0 +1,220 @@
+//! The browser: where on the track it goes, and what never happens.
+
+use super::browse_load::{LOAD, load_on};
+use super::shelf::{Shelf, a_device, file, folder, own};
+use super::*;
+use crate::pages::browse::Tone;
+
+const STAY: Button = Button::Lower(7);
+
+/// The own device is this one.
+fn on(kind: u8, name: &str) -> Shelf {
+    Shelf::with(Button::Browse, "midi", &[(7, name, kind)])
+}
+
+/// The own device is this one, in a rack.
+fn in_a_rack(way: Button, kind: u8, name: &str) -> Shelf {
+    let mut s = Shelf::with(way, "midi", &[(6, "Rack", 1)]);
+    s.b.ui.ctx.pick_device(41);
+    s.b.on(Msg::Tick);
+    s.b.topic(
+        "own.device",
+        json!({"id": 41, "name": name, "type": kind, "path": [{"id": 6, "name": "Rack"}, {"id": 31, "name": "Chain"}], "params": [],
+               "parent": {"device_id": 6, "chain_id": 31}, "siblings": [{"id": 41, "name": name, "type": kind, "on": true}]}),
+    );
+    s
+}
+
+/// The synth would be gone, and the track silent.
+#[test]
+fn only_the_same_kind_takes_the_place_of_a_device() {
+    for (kind, name, path, want) in [
+        (1, "Operator", &["Instruments", "Analog"][..], "REPLACE Operator"),
+        (1, "Operator", &["Sounds", "Bass", "Deep"], "REPLACE Operator"),
+        (1, "Operator", &["Samples", "s0.wav"], "REPLACE Operator"),
+        (1, "Operator", &["Audio Effects", "Echo"], "ON 1-Track"),
+        (1, "Operator", &["Audio Effects", "Reverb", "Hall"], "ON 1-Track"),
+        (1, "Operator", &["MIDI Effects", "Arpeggiator"], "ON 1-Track"),
+        (1, "Operator", &["Max for Live", "Max Audio Effect", "LFO"], "ON 1-Track"),
+        (2, "EQ Eight", &["Audio Effects", "Echo"], "REPLACE EQ Eight"),
+        (4, "Chord", &["MIDI Effects", "Arpeggiator"], "REPLACE Chord"),
+        // nobody knows what it is
+        (1, "Operator", &["Packs", "A", "B", "C", "D", "E"], "ON 1-Track"),
+        (2, "EQ Eight", &["Packs", "A", "B", "C", "D", "E"], "ON 1-Track"),
+        (0, "New Thing", &["Audio Effects", "Echo"], "ON 1-Track"),
+    ] {
+        let mut s = on(kind, name);
+        s.walk(path);
+        assert_eq!((s.place(), s.page().place.tone == Tone::Care), (want, want.starts_with("REPLACE")), "{path:?} on {name}");
+        s.press(LOAD);
+        let want = if want.starts_with("REPLACE") { json!(7) } else { Value::Null };
+        assert_eq!(s.sent()[0]["replace"], want, "{path:?} on {name}");
+    }
+}
+
+#[test]
+fn a_plugin_or_a_preset_of_the_user_can_be_anything() {
+    for root in ["Plug-Ins", "User Library"] {
+        let mut s = on(1, "Operator");
+        s.shop.roots.push(folder(root, vec![file("ValhallaRoom")]));
+        s.walk(&[root, "ValhallaRoom"]);
+        assert_eq!(s.place(), "ON 1-Track", "{root}");
+    }
+}
+
+#[test]
+fn in_a_rack_it_stays_in_the_rack() {
+    let place = |kind, path: &[&str]| {
+        let mut s = in_a_rack(Button::Browse, kind, "Thing");
+        s.walk(path);
+        s.press(LOAD);
+        let v = s.sent().remove(0);
+        ["replace", "after", "before"].into_iter().find(|k| !v[*k].is_null())
+    };
+    assert_eq!(place(1, &["Audio Effects", "Echo"]), Some("after"));
+    assert_eq!(place(1, &["MIDI Effects", "Arpeggiator"]), Some("before")); // behind a synth it hears no notes
+    assert_eq!(place(1, &["Instruments", "Analog"]), Some("replace"));
+    assert_eq!(place(2, &["Audio Effects", "Echo"]), Some("replace"));
+    assert_eq!(place(2, &["Packs", "A", "B", "C", "D", "E"]), Some("after"));
+    let mut s = in_a_rack(Button::Browse, 1, "Operator");
+    s.walk(&["Audio Effects", "Echo"]);
+    assert_eq!(s.place(), "AFTER Operator");
+}
+
+/// The names of the folders are in the language of Live.
+#[test]
+fn a_german_live_has_the_same_kinds() {
+    for (i, name, inside, want) in
+        [(2, "Instrumente", "Analog", "REPLACE Operator"), (3, "Audioeffekte", "Echo", "ON 1-Track"), (0, "Klaenge", "Bass", "")]
+    {
+        let mut s = on(1, "Operator");
+        s.shop.roots[i].name = name.into();
+        s.walk(&[name, inside]);
+        assert_eq!(s.place(), want);
+    }
+    let mut s = Shelf::with(Button::Browse, "audio", &[]);
+    s.shop.roots[2].name = "Instrumente".into();
+    s.run(300);
+    assert!(s.page().lists[0].lines[2].dim);
+}
+
+/// With an effect picked, an instrument has one place on a track: that of the old one.
+#[test]
+fn it_says_which_instrument_goes_away() {
+    let mut s = Shelf::with(Button::Browse, "midi", &[(8, "EQ Eight", 2), (7, "Operator", 1)]);
+    s.walk(&["Instruments", "Analog"]);
+    assert_eq!((s.place(), s.page().place.tone), ("REPLACE Operator", Tone::Care));
+    s.press(LOAD);
+    assert_eq!(s.sent(), [load_on("Analog", json!({"replace": 7}))]);
+}
+
+#[test]
+fn a_set_is_not_loaded() {
+    let mut s = on(1, "Operator");
+    s.shop.roots.push(folder("User Library", vec![file("Song.als")]));
+    s.walk(&["User Library", "Song.als"]);
+    assert_eq!((s.place(), s.page().place.tone), ("SETS ARE OPENED ON THE PUSH 3", Tone::No));
+    assert!(s.page().lists[1].lines[0].dim);
+    assert_eq!([LOAD, STAY].map(|b| s.b.button(b.cc())), [0, 0]);
+    s.press(LOAD);
+    assert_eq!((s.sent().len(), s.b.said().as_str()), (0, "SETS ARE OPENED ON THE PUSH 3"));
+}
+
+/// Its rack is 7, and this pad is picked.
+fn with_pad(ours: bool, device: Value) -> Shelf {
+    let mut s = on(1, "808");
+    let mut t = own("midi", &[(7, "808", 1), (8, "EQ", 2)]);
+    t["drum_rack"] = 7.into();
+    s.b.topic("own.track", t);
+    s.b.topic("own.device", device);
+    (s.b.ui.ctx.drum_pad, s.b.ui.ctx.drum_pad_ours) = (Some((7, 36)), ours);
+    s.shop.roots[1] = folder(
+        "Drums",
+        vec![
+            a_device("Drum Rack", "instrument", &[]),
+            a_device("Drum Sampler", "instrument", &["Tight.adv"]),
+            file("808 Core Kit.adg"),
+            folder("Drum Hits", vec![file("Kick.wav")]),
+        ],
+    );
+    s.shop.roots.push(folder("User Library", vec![file("My Kit.adg"), file("My Kick.adg")]));
+    s
+}
+
+#[test]
+fn a_whole_kit_never_goes_onto_a_pad() {
+    let rack = || json!({"id": 7, "name": "808", "type": 1, "path": [], "params": []});
+    // the sound of the pad
+    let inside = || json!({"id": 41, "name": "Simpler", "type": 1, "params": [], "path": [{"id": 7, "name": "808"}, {"id": 31, "name": "Kick"}]});
+    for (path, want) in [
+        (&["Drums", "808 Core Kit"][..], "REPLACE 808"),
+        (&["Drums", "Drum Rack"], "REPLACE 808"),
+        (&["User Library", "My Kit"], "ON 1-Track"),
+        (&["User Library", "My Kick"], "ON PAD C1"),
+        (&["Drums", "Drum Sampler"], "ON PAD C1"),
+        (&["Drums", "Drum Sampler", "Tight"], "ON PAD C1"),
+        (&["Drums", "Drum Hits", "Kick.wav"], "ON PAD C1"),
+        (&["Audio Effects", "Echo"], "ON PAD C1"),
+    ] {
+        for device in [rack(), inside()] {
+            let mut s = with_pad(true, device);
+            s.walk(path);
+            assert_eq!(s.place(), want, "{path:?}");
+        }
+    }
+}
+
+/// What Live had selected at the start is no wish of anybody.
+#[test]
+fn only_a_pad_that_was_picked_here_gets_it() {
+    let rack = json!({"id": 7, "name": "808", "type": 1, "path": [], "params": []});
+    let mut s = with_pad(false, rack);
+    s.walk(&["Audio Effects", "Echo"]);
+    assert_eq!(s.place(), "ON 1-Track");
+    s.b.ui.ctx.drum_pad_ours = true;
+    s.run(25);
+    assert_eq!(s.place(), "ON PAD C1");
+}
+
+#[test]
+fn a_drum_pad_gets_it() {
+    let own = |s: &mut Shelf, rack: u64| {
+        s.b.topic(
+            "own.track",
+            json!({"id": TRACK, "kind": "midi", "name": "x", "drum_rack": rack,
+                                      "devices": [{"id": 7, "name": "Kit", "type": 1}, {"id": 8, "name": "EQ", "type": 2}]}),
+        );
+    };
+    let mut s = Shelf::new();
+    own(&mut s, 7);
+    (s.b.ui.ctx.drum_pad, s.b.ui.ctx.drum_pad_ours) = (Some((7, 36)), true);
+    s.walk(&["Samples", "s0.wav"]);
+    assert_eq!(s.place(), "ON PAD C1");
+    s.press(STAY);
+    assert_eq!(s.sent(), [load_on("s0.wav", json!({"pad": 36}))]);
+    s.done("load_on", Ok(json!({"device_id": 30, "track_id": TRACK})));
+    s.run(25);
+    s.b.topic(
+        "own.device",
+        json!({"id": 30, "name": "s0", "type": 1, "params": [], "path": [{"id": 7, "name": "Kit"}, {"id": 9, "name": "s0"}]}),
+    );
+    assert_eq!(s.place(), "ON PAD C1"); // again there
+    // another device is picked, or the pad is of another rack: not the pad
+    s.b.ui.ctx.pick_device(8);
+    s.run(25);
+    s.device(8, "EQ");
+    assert_ne!(s.place(), "ON PAD C1");
+    s.b.ui.ctx.pick_device(7);
+    s.run(25);
+    s.device(7, "Kit");
+    assert_eq!(s.place(), "ON PAD C1");
+    // Shift + Browse: the whole kit
+    s.press(Button::Shift);
+    s.press(Button::Browse);
+    s.b.release(Button::Shift);
+    s.run(25);
+    assert_eq!(s.place(), "REPLACE Kit");
+    s.press(Button::Browse);
+    own(&mut s, 77);
+    assert_ne!(s.place(), "ON PAD C1");
+}

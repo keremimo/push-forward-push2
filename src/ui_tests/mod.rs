@@ -18,6 +18,7 @@ mod mixer;
 mod notes;
 mod own;
 mod passing;
+mod place;
 mod power;
 mod probe;
 mod racks;

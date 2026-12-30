@@ -219,13 +219,14 @@ impl Browse {
     }
 
     fn list(&self, ctx: &Ctx, column: usize, l: &lists::List) -> ListView {
-        let (path, track) = (self.lists.path(column), ctx.track().map_or("", |t| &t.kind));
+        let (path, root) = (self.lists.path(column), self.lists.root(column));
+        let track = ctx.track().map_or("", |t| &t.kind);
         let first = l.picked.saturating_sub(LINES / 2).min(l.total.saturating_sub(LINES));
         let line = |n: usize| {
             l.line(n).map_or_else(
                 || LineView { text: "...".into(), ..LineView::default() },
                 |x| {
-                    let dim = place::refusal(place::kind(&path, &x.name), track).is_some();
+                    let dim = place::refusal(place::New::of(&path, root, x).kind, track).is_some();
                     LineView { text: shown(&x.name).into(), folder: x.folder, dim }
                 },
             )

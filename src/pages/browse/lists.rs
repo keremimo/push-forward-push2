@@ -110,6 +110,12 @@ impl Lists {
         self.all[1..=column].iter().map(|l| l.name.as_str()).collect()
     }
 
+    /// Which root this list is in, as [`Line::key`]. The first list: none.
+    pub fn root(&self, column: usize) -> &str {
+        let roots = &self.all[0];
+        roots.line(roots.picked).filter(|_| column > 0).map_or("", |l| &l.key)
+    }
+
     /// Goes through a list. True: another line is picked now.
     pub fn go(&mut self, column: usize, by: isize, now: Duration) -> bool {
         let Some(l) = self.all.get_mut(column) else {
