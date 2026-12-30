@@ -18,6 +18,8 @@ pub struct DeviceView {
     pub none: Option<&'static str>,
     pub locked: bool,
     pub knobs: Vec<Knob>,
+    /// Automation of each of them, as in `Param`.
+    pub autos: Vec<u8>,
     pub tracks: Vec<Name>,
 }
 
@@ -105,6 +107,7 @@ impl Page for DevicePage {
             none: (ctx.set.device == Told::Nothing).then_some("NO DEVICE"),
             locked: ctx.locked(),
             knobs: (0..EIGHT).map_while(|n| ctx.knob(self.knob(ctx, n)?)).collect(),
+            autos: params(ctx).skip(self.bank * EIGHT).take(EIGHT).map(|p| p.auto).collect(),
             tracks: names(ctx),
         })
     }

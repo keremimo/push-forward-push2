@@ -40,6 +40,7 @@ fn device(knobs: usize, text: &str) -> View {
         none: (knobs == 0).then_some("NO DEVICE"),
         locked: knobs > 1,
         knobs: (0..knobs).map(knob).collect(),
+        autos: (0..knobs as u8).map(|i| i % 3).collect(),
         tracks: (0..4).map(|i| name("3-Audio", i)).collect(),
     }))
 }

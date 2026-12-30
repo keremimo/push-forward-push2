@@ -4,6 +4,7 @@ mod held;
 mod kept;
 mod own;
 mod values;
+mod wipe;
 
 pub use held::{Held, Pad};
 pub use kept::Kept;
@@ -54,6 +55,8 @@ pub struct Set {
 enum Ask {
     /// And the value that went out.
     Turn(What, f64),
+    /// Back to the start value.
+    Reset(What),
     /// And if it shall be on.
     Switch(Switch, bool),
     Own,
@@ -272,11 +275,14 @@ impl Ctx {
             (Ask::Take(track), data) => self.taken(track, data.err()),
             (Ask::Own, Ok(_)) | (Ask::Switch(..), Ok(_)) => {}
             (Ask::Turn(what, v), Ok(answer)) => self.took(what, v, &answer),
+            (Ask::Reset(what), Ok(answer)) => self.was_reset(what, &answer),
             (Ask::Own, Err(no)) => crate::log(format_args!("own.set: {}", no.code)),
             (ask, Err(no)) => {
                 match ask {
                     Ask::Switch(what, on) => self.set_switch(what, !on),
-                    Ask::Turn(What::Param(id), _) if matches!(no.code.as_str(), "bad_param" | "bad_device") => {
+                    Ask::Turn(What::Param(id), _) | Ask::Reset(What::Param(id))
+                        if matches!(no.code.as_str(), "bad_param" | "bad_device") =>
+                    {
                         if self.param(What::Param(id)).is_some() {
                             self.lose_device();
                         }

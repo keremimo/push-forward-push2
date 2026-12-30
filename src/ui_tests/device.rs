@@ -3,47 +3,47 @@
 use super::*;
 use crate::pages::device::DeviceView;
 
-const DEVICES: [&str; 3] = ["Serum 2", "EQ Eight", "Reverb"];
+pub(super) const DEVICES: [&str; 3] = ["Serum 2", "EQ Eight", "Reverb"];
 
 /// Live's number of a device, and of its parameters.
-fn number(track: usize, device: usize) -> usize {
+pub(super) fn number(track: usize, device: usize) -> usize {
     2000 + track * 10 + device
 }
 
-fn param(device: usize, i: usize) -> Value {
+pub(super) fn param(device: usize, i: usize) -> Value {
     json!({"id": device * 100 + i, "i": i, "name": if i == 0 { "Device On".into() } else { format!("P{i}") }, "v": 0.5,
            "min": 0.0, "max": 1.0, "display": format!("{i} %"), "quantized": false, "enabled": true})
 }
 
-fn device(track: usize, device: usize, name: &str, params: usize) -> Value {
+pub(super) fn device(track: usize, device: usize, name: &str, params: usize) -> Value {
     let id = number(track, device);
     json!({"id": id, "track": track, "index": device, "name": name, "path": [],
            "params": (0..params).map(|i| param(id, i)).collect::<Vec<_>>()})
 }
 
-fn own_track(track: usize, names: &[&str]) -> Value {
+pub(super) fn own_track(track: usize, names: &[&str]) -> Value {
     let device = |(i, n): (usize, &&str)| json!({"id": number(track, i), "name": n, "on": true});
     json!({"id": TRACK + track, "name": "x", "color": RED, "devices": names.iter().enumerate().map(device).collect::<Vec<_>>()})
 }
 
-fn page(b: &Bench) -> &DeviceView {
+pub(super) fn page(b: &Bench) -> &DeviceView {
     match &b.view.as_ref().unwrap().body {
         Body::Device(d) => d,
         other => panic!("{other:?}"),
     }
 }
 
-fn knobs(b: &Bench) -> String {
+pub(super) fn knobs(b: &Bench) -> String {
     page(b).knobs.iter().map(|k| k.name.as_str()).collect::<Vec<_>>().join(" ")
 }
 
-fn turn(device: usize, i: usize, v: f64) -> Value {
+pub(super) fn turn(device: usize, i: usize, v: f64) -> Value {
     json!({"ns": "device", "cmd": "set_param", "param_id": device * 100 + i, "value": v, "turn": true})
 }
 
 impl Bench {
     /// The Device page, with the first device of track 0 selected on the Push 3.
-    fn following() -> Self {
+    pub(super) fn following() -> Self {
         let mut b = Self::ready();
         b.topic("tracks", selected(0));
         assert_eq!(b.press(Button::Device), [json!({"cmd": "subscribe", "topics": ["own.device"]})]);
@@ -54,7 +54,7 @@ impl Bench {
     }
 
     /// Device 1 of track 0, picked here. Live did not tell us of it yet.
-    fn locked() -> Self {
+    pub(super) fn locked() -> Self {
         let mut b = Self::following();
         assert_eq!(b.press(Button::Upper(1)), [] as [Value; 0]);
         assert_eq!((&b.own["track"], &b.own["device_id"]), (&json!("id:100"), &json!(2001)));

@@ -60,6 +60,8 @@ pub struct Ui {
     dark: bool,
     /// A finger is on this one.
     finger: Option<Enc>,
+    /// Knobs that did their part since Delete is down.
+    wiped: Vec<Enc>,
     /// What went out last.
     saved: Value,
     table: Table,
@@ -91,6 +93,7 @@ impl Ui {
             power: None,
             dark: false,
             finger: None,
+            wiped: vec![],
             table: Table::silent(),
             part: Part::default(),
             view: None,
@@ -151,7 +154,10 @@ impl Ui {
         let now = self.ctx.now;
         let mut short = None;
         match i {
-            Input::Press(b) => self.ctx.held.press(b, now),
+            Input::Press(b) => {
+                self.ctx.held.press(b, now);
+                self.wiped.clear();
+            }
             Input::Release(b) => short = self.ctx.held.release(b, now).then_some(Input::Short(b)),
             Input::Pad { col, row, velocity } => self.ctx.held.pad(Pad { col, row, velocity }),
             Input::Touch(e, true) => self.finger = Some(e),
@@ -173,6 +179,7 @@ impl Ui {
 
     fn rest(&mut self, i: Input) -> bool {
         match i {
+            Input::Turn(e, _) | Input::Touch(e, true) if self.wipe(e, matches!(i, Input::Touch(..))) => true,
             Input::Turn(e, steps) => {
                 if let Some(what) = self.knob(e) {
                     self.ctx.turn(what, steps);
@@ -183,6 +190,18 @@ impl Ui {
             Input::Press(b) => self.press(b),
             _ => false,
         }
+    }
+
+    /// Delete is down: a finger on a knob does it, or a turn if the finger was there before.
+    fn wipe(&mut self, e: Enc, touch: bool) -> bool {
+        let Some(what) = self.knob(e).filter(|_| self.ctx.held.with(Button::Delete)) else {
+            return false;
+        };
+        if touch || !self.wiped.contains(&e) {
+            self.ctx.wipe(what);
+            self.wiped.push(e);
+        }
+        true
     }
 
     fn knob(&self, e: Enc) -> Option<What> {

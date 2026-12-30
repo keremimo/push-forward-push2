@@ -27,6 +27,8 @@ pub struct Param {
     pub enabled: bool,
     /// Automation: 0 none, 1 plays, 2 overridden.
     pub auto: u8,
+    /// The names of whole values, the first is that of `min`. Can be empty.
+    pub items: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -117,6 +119,7 @@ pub fn param(v: &Value) -> Option<Param> {
         whole: yes(&v["quantized"]),
         enabled: v["enabled"].as_bool() != Some(false), // a mixer does not say
         auto: v["auto"].as_u64().unwrap_or(0).min(2) as u8,
+        items: list(&v["items"]).iter().map(text).collect(),
     })
 }
 
@@ -131,8 +134,12 @@ fn track(v: &Value) -> Track {
         arm: yes(&v["arm"]),
         volume: param(&v["volume"]),
         pan: param(&v["pan"]),
-        sends: list(&v["sends"]).iter().enumerate().filter_map(|(index, s)| Some(Param { index, ..param(s)? })).collect(),
+        sends: sends(&v["sends"]),
     }
+}
+
+fn sends(v: &Value) -> Vec<Param> {
+    list(v).iter().enumerate().filter_map(|(index, s)| Some(Param { index, ..param(s)? })).collect()
 }
 
 pub fn tracks(v: &Value) -> Tracks {

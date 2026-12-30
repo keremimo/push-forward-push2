@@ -1,6 +1,6 @@
 //! The topics `own.*`: what belongs to the Push 2. Live's number (`id`) says which one it is, wherever it moves.
 
-use super::{Param, color, count, id, list, param, text, yes};
+use super::{Param, color, count, id, list, param, sends, text, yes};
 use serde_json::Value;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -98,6 +98,10 @@ pub struct OwnTrack {
     pub clip: Option<u64>,
     /// The first one, also in a rack.
     pub drum_rack: Option<u64>,
+    /// As in `tracks`, but here Live says their numbers.
+    pub volume: Option<Param>,
+    pub pan: Option<Param>,
+    pub sends: Vec<Param>,
 }
 
 /// A device in a list: on the track, in a chain, or beside the own one.
@@ -161,6 +165,8 @@ pub struct OwnClip {
     pub playing: bool,
     pub recording: bool,
     pub overdub: bool,
+    /// For any parameter.
+    pub automation: bool,
     pub warping: Option<bool>,
     pub warp_mode: Option<usize>,
     pub gain: Option<f64>,
@@ -277,6 +283,9 @@ pub fn own_track(v: &Value) -> Option<OwnTrack> {
         fired_slot: slot(&v["fired_slot"]),
         clip: some_id(&v["clip_id"]),
         drum_rack: some_id(&v["drum_rack"]),
+        volume: param(&v["volume"]),
+        pan: param(&v["pan"]),
+        sends: sends(&v["sends"]),
     })
 }
 
@@ -326,6 +335,7 @@ pub fn clip(v: &Value) -> Option<OwnClip> {
         playing: yes(&v["playing"]),
         recording: yes(&v["recording"]),
         overdub: yes(&v["overdub"]),
+        automation: yes(&v["automation"]),
         warping: v["warping"].as_bool(),
         warp_mode: slot(&v["warp_mode"]),
         gain: v["gain"].as_f64(),

@@ -8,6 +8,7 @@ mod power;
 mod probe;
 mod session;
 mod unused;
+mod wipe;
 
 use super::*;
 use crate::keys::Dir;

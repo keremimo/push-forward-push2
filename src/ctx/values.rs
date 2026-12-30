@@ -78,7 +78,7 @@ impl Ctx {
     }
 
     /// How it is called when it stands alone.
-    fn label(&self, what: What) -> String {
+    pub(super) fn label(&self, what: What) -> String {
         let track = |id| self.find_track(id).map_or("", |t| t.name.as_str());
         match what {
             What::Tempo => "TEMPO".into(),
@@ -111,7 +111,8 @@ impl Ctx {
     pub fn knob(&self, what: What) -> Option<Knob> {
         let p = self.param(what)?;
         let v = self.shown(what, p.v);
-        let text = if v == p.v { None } else { words(what, v) };
+        let item = || p.items.get((v - p.min).round() as usize).cloned();
+        let text = if v == p.v { None } else { words(what, v).or_else(item) };
         Some(Knob {
             name: p.name,
             text: text.unwrap_or(p.text),
@@ -154,14 +155,7 @@ impl Ctx {
                 self.set.transport.tempo = v;
                 return;
             }
-            What::Param(id) => {
-                // Live's words for the new value
-                let p = self.set.device.get_mut().and_then(|d| d.params.iter_mut().find(|p| p.id == id));
-                if let (Some(p), Some(new)) = (p, crate::model::param(answer)) {
-                    *p = Param { id, index: p.index, ..new };
-                }
-                return;
-            }
+            What::Param(_) => return self.was_reset(what, answer),
             What::Master => self.set.tracks.master.as_mut().and_then(|m| m.volume.as_mut()),
             What::Volume(t) => self.find_mut(t).and_then(|t| t.volume.as_mut()),
             What::Pan(t) => self.find_mut(t).and_then(|t| t.pan.as_mut()),
@@ -170,6 +164,15 @@ impl Ctx {
         if let Some(p) = p {
             p.v = v;
             p.text = words(what, v).unwrap_or_else(|| p.text.clone());
+        }
+    }
+
+    /// Of a parameter Live says the new value and its words. Of the mixer it says them with the next topic.
+    pub(super) fn was_reset(&mut self, what: What, answer: &Value) {
+        let What::Param(id) = what else { return };
+        let p = self.set.device.get_mut().and_then(|d| d.params.iter_mut().find(|p| p.id == id));
+        if let (Some(p), Some(new)) = (p, crate::model::param(answer)) {
+            *p = Param { id, index: p.index, ..new };
         }
     }
 
