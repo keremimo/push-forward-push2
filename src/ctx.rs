@@ -23,7 +23,7 @@ pub use values::{Switch, What};
 use crate::clock::Clock;
 use crate::keys::Button;
 use crate::model::{self, Device, DrumRack, Notes, OwnClip, OwnTrack, PlayPos, Scale, Slices, Tracks, Transport, Window};
-use crate::power::Power;
+use crate::power::{Power, Stage};
 use crate::turn::Turns;
 use clip_values::Slide;
 use clips::{Clips, Edit};
@@ -116,6 +116,8 @@ pub struct Ctx {
     pub set: Set,
     /// Of the Push 2. None: it did not say yet.
     pub power: Option<Power>,
+    /// How much it may show.
+    pub stage: Stage,
     /// Live's beat between two answers. Runs only while `own.play` is on.
     pub clock: Clock,
     /// Top left pad: track and scene, from the start of the Set.
@@ -163,6 +165,7 @@ impl Ctx {
             clock: Clock::default(),
             place,
             power: None,
+            stage: Stage::default(),
             script: Script::new(NEEDS),
             version: String::new(),
             own: Own::default(),

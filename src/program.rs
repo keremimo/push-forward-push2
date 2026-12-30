@@ -11,7 +11,7 @@ use push2::lights::{Light, Lights};
 use push2::paint::paint;
 use push2::player::Part;
 use push2::plug::{Change, Plug};
-use push2::power::{ASK, Power, Setup, limits, live_or_user, modes, pads};
+use push2::power::{ASK, Power, Setup, Stage, limits, live_or_user, modes, pads};
 use push2::ui::{Msg, Out, Ui};
 use push2::view::View;
 use push2::ways::{Hands, Pressure, Strip};
@@ -22,8 +22,9 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
 const TICK: Duration = Duration::from_millis(25);
-/// Between two questions about its power: the supply can be plugged in at any time.
+/// Between two questions about its power: the supply can be plugged in at any time. And until the first answer.
 const POWER: Duration = Duration::from_secs(5);
+const FIRST: Duration = Duration::from_secs(1);
 
 pub enum News {
     /// USB, and its MIDI port.
@@ -63,7 +64,9 @@ pub struct Program {
     pub view: Option<View>,
     pub power: Power,
     pub asked: Instant,
-    pub dark: bool,
+    pub stage: Stage,
+    /// What went wrong at the last plug, so that the log gets it once.
+    pub wrong: String,
     pub setup: Setup,
     pub canvas: Canvas,
     pub start: Instant,
@@ -104,10 +107,9 @@ impl Program {
             }
             News::Power(ear, p) if ear == self.ears => {
                 self.power = p;
+                self.plug.power(p);
+                self.stage();
                 self.limit(); // each time: right after a plug it can be lost
-                if p == Power::Own {
-                    self.plug.own_power();
-                }
                 self.tell(Msg::Power(p));
             }
             News::Holes(ear) if ear == self.ears => {
@@ -125,30 +127,49 @@ impl Program {
     fn look(&mut self, device: Option<PathBuf>, port: Option<Addr>) -> Change {
         let now = self.start.elapsed();
         let change = self.plug.look(device, port.is_some(), now, || Usb::claim(PUSH_2));
+        if change == Change::Unplugged {
+            self.port = None; // first: the next one can have the same number, and hands off means nothing at all
+        }
+        self.stage();
         match change {
             Change::None => {}
             Change::Plugged => {
-                push2::log(format_args!("Push 2: here"));
                 (self.port, self.lit) = (port, None);
                 self.ears += 1;
                 self.ear = Ear::new(self.ears, self.settled.clone(), self.hands.clone(), self.tx.clone())
-                    .inspect_err(|e| push2::log(format_args!("no buttons: {e}")))
+                    .map_err(|e| self.wrong(format!("no buttons: {e}")))
                     .ok();
-                self.power = Power::Usb; // until it says more. First the limits, then the lights
+                self.power = Power::Usb; // until it says more
                 if let Err(e) = self.connect() {
-                    push2::log(format_args!("no lights yet: {e}"));
+                    self.wrong(format!("no lights yet: {e}"));
                 }
                 self.limit();
                 self.tell_modes();
                 self.tell(Msg::Plugged);
             }
             Change::Unplugged => {
-                push2::log(format_args!("Push 2: gone"));
-                (self.port, self.ear, self.view) = (None, None, None);
+                (self.ear, self.view) = (None, None);
                 self.tell(Msg::Unplugged);
             }
         }
         change
+    }
+
+    fn wrong(&mut self, line: String) {
+        if self.wrong != line {
+            push2::log(format_args!("{line}"));
+            self.wrong = line;
+        }
+    }
+
+    /// The stage can be another one by now.
+    fn stage(&mut self) {
+        let stage = self.plug.stage();
+        if self.stage != stage {
+            self.stage = stage;
+            self.limit();
+            self.tell(Msg::Stage(stage));
+        }
     }
 
     fn tell(&mut self, m: Msg) {
@@ -179,11 +200,14 @@ impl Program {
     }
 
     fn limit(&self) {
-        limits(self.power, self.setup.lights, self.setup.screen).iter().for_each(|m| self.sysex(m));
+        limits(self.power, self.stage, self.setup.lights, self.setup.screen).iter().for_each(|m| self.sysex(m));
     }
 
     fn set_up(&mut self, s: Setup) {
         let was = std::mem::replace(&mut self.setup, s);
+        if (was.lights, was.screen) != (s.lights, s.screen) {
+            self.plug.afresh(); // the user wants to try it
+        }
         self.limit();
         if s.user && !was.user {
             self.relight(); // the last ones it takes from us
@@ -215,20 +239,21 @@ impl Program {
     fn ask_power(&mut self) {
         self.asked = Instant::now();
         let _ = self.connect(); // again if it failed. It costs nothing if we are
+        if !self.plug.answered() {
+            self.limit(); // on the same way before the question: with the answer we know that it has them
+        }
         self.sysex(&ASK);
     }
 
     /// The newest picture and lights, at most once in a tick.
     fn show(&mut self) {
-        if self.asked.elapsed() >= POWER {
+        if self.asked.elapsed() >= if self.plug.answered() { POWER } else { FIRST } {
             self.ask_power();
         }
-        let dark = self.plug.dark(self.start.elapsed());
-        if self.dark != dark {
-            self.dark = dark;
-            self.tell(Msg::Dark(dark));
-        }
-        if let (Some(screen), Some(v)) = (self.plug.screen(), self.view.take()) {
+        self.stage();
+        if let Some(screen) = self.plug.picture()
+            && let Some(v) = self.view.take()
+        {
             paint(&mut self.canvas, &v);
             let mut f = new_frame();
             encode(&self.canvas, &mut f);
@@ -240,8 +265,8 @@ impl Program {
     }
 
     fn relight(&mut self) {
-        let Some(want) = &self.lights else { return };
-        let want = if self.dark { want.off() } else { want.clone() };
+        let Some(want) = self.lights.as_ref().filter(|_| self.plug.answered()) else { return };
+        let want = if self.stage >= Stage::Dark { want.off() } else { want.clone() };
         self.light(want);
     }
 

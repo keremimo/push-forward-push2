@@ -271,14 +271,27 @@ add-on, and it sets no lights. **User** again: back.
 ## Power
 
 The USB-A port of the Push 3 cannot feed all lights of a Push 2. If they take too much, the Push 2 switches off for a
-moment.
+moment and comes back. **The cure is the power supply of the Push 2**: then you have full light, and none of this happens.
 
-- **With the power supply of the Push 2**: full light.
-- **Without it**: the lights are dim, and the screen says `DIM: USB POWER ONLY` for 5 seconds.
-- If it still switches off twice in 30 seconds, all lights stay off for a minute. The screen says
-  `LIGHTS OFF: PLUG IN ITS POWER SUPPLY`. The buttons and knobs still work.
+Without it, the lights are dim, and the screen says `DIM: USB POWER ONLY` for 5 seconds. If the Push 2 still switches off,
+the add-on goes down one step each time:
 
-You can plug in the power supply at any time. The lights get bright a few seconds later.
+| Step | When | What you see |
+|---|---|---|
+| Low | It switched off twice in 30 seconds | Lights and screen are as low as possible. The screen says `LOW: USB POWER ONLY` for 5 seconds |
+| Lights off | Once more | No lights. The screen says `LIGHTS OFF: PLUG IN ITS POWER SUPPLY` |
+| No picture | Once more | No lights and a black screen. Pads, buttons and knobs still work |
+| Hands off | Once more | The add-on leaves the Push 2 alone: nothing works. After 1 minute it tries again without lights and picture, then after 5 minutes, then every 15 minutes |
+
+After 10 minutes without a problem, one more switch-off alone changes nothing. The add-on never goes up again by itself.
+It starts again with normal light when:
+
+- you plug in the power supply of the Push 2. It takes a few seconds. In "Hands off": pull out the USB cable too, wait 10
+  seconds, and plug it in again
+- you change **Lights** or **Screen** in Setup
+- the add-on starts again, for example with the Push 3.
+
+The Setup page shows the step, for example `LOW: USB POWER`.
 
 ## What it does not do
 
