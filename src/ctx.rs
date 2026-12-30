@@ -1,18 +1,22 @@
 //! What we know of Live, and what of it is ours. Pages and pads get this, and never each other.
 
+mod clips;
 mod held;
 mod kept;
 mod own;
 mod values;
 
+pub use clips::{BLOCK, GRIDS, LENGTHS};
 pub use held::{Held, Pad};
 pub use kept::Kept;
 pub use own::{Told, track_ref};
 pub use values::{Switch, What};
 
 use crate::clock::Clock;
+use crate::keys::Button;
 use crate::model::{self, Device, Notes, OwnClip, OwnTrack, PlayPos, Scale, Tracks, Transport, Window};
 use crate::turn::Turns;
+use clips::{Clips, Edit};
 use own::Own;
 use push_app::LiveMsg;
 use push_app::script::{Heard, Refused, Script, State, ToLive};
@@ -59,6 +63,7 @@ enum Ask {
     Own,
     /// The input of this track.
     Take(u64),
+    Edit(Edit),
 }
 
 /// The own track gets our port as its input while the pads play it.
@@ -102,6 +107,9 @@ pub struct Ctx {
     /// Topics out of [`WANTED`] that are on.
     wanted: Vec<&'static str>,
     said: Option<(String, Duration)>,
+    clips: Clips,
+    /// The page of this button shall open.
+    pub open: Option<Button>,
 }
 
 impl Ctx {
@@ -124,6 +132,8 @@ impl Ctx {
             take: Take::default(),
             wanted: vec![],
             said: None,
+            clips: Clips::default(),
+            open: None,
         }
     }
 
@@ -191,6 +201,7 @@ impl Ctx {
         if self.script.tick(self.now) {
             self.away();
         }
+        self.look_for_made();
     }
 
     /// The Push 2 is gone. What is ours stays, for a loose cable.
@@ -207,6 +218,7 @@ impl Ctx {
         self.asked.clear();
         self.own.sent.clear();
         self.wanted.clear();
+        self.clips = Clips::default();
     }
 
     /// Live went or came: another Set can be open.
@@ -239,6 +251,7 @@ impl Ctx {
             "own.window" => {
                 self.set.window = model::window(data);
                 self.go(0, 0); // the Set can be smaller now
+                self.look_in_slot();
             }
             "tracks" => {
                 self.set.tracks = model::tracks(data);
@@ -270,6 +283,7 @@ impl Ctx {
         }
         match (ask, data) {
             (Ask::Take(track), data) => self.taken(track, data.err()),
+            (Ask::Edit(e), data) => self.edited(e, data),
             (Ask::Own, Ok(_)) | (Ask::Switch(..), Ok(_)) => {}
             (Ask::Turn(what, v), Ok(answer)) => self.took(what, v, &answer),
             (Ask::Own, Err(no)) => crate::log(format_args!("own.set: {}", no.code)),

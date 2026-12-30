@@ -4,6 +4,7 @@
 pub mod choices;
 pub mod device;
 pub mod mix;
+pub mod row;
 
 use crate::ctx::{Ctx, EIGHT, News, Switch, What};
 use crate::keys::{Button, Input};

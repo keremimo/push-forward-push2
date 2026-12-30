@@ -9,6 +9,7 @@ pub fn log(line: std::fmt::Arguments) {
 
 pub mod clock;
 pub mod ctx;
+pub mod edit;
 pub mod keys;
 pub mod lights;
 pub mod model;

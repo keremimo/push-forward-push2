@@ -62,6 +62,14 @@ pub struct Transport {
     pub metronome: bool,
     pub session_record: bool,
     pub record_mode: bool,
+    /// Session automation is recorded.
+    pub automation: bool,
+    /// Beats of a bar of the Set. 0: not known.
+    pub bar: f64,
+    /// Live's list, 0 is off.
+    pub record_quantize: usize,
+    /// 0 none, then 1, 2 and 4 bars.
+    pub count_in: usize,
 }
 
 /// Topic `scale`: of the whole Set.
@@ -160,6 +168,10 @@ pub fn transport(v: &Value) -> Transport {
         metronome: yes(&v["metronome"]),
         session_record: yes(&v["session_record"]),
         record_mode: yes(&v["record_mode"]),
+        automation: yes(&v["automation"]),
+        bar: v["signature"][0].as_f64().zip(v["signature"][1].as_f64()).map_or(0., |(n, d)| 4. * n / d.max(1.)),
+        record_quantize: count(&v["record_quantize"]),
+        count_in: count(&v["count_in"]),
     }
 }
 
@@ -213,8 +225,20 @@ mod tests {
 
     #[test]
     fn the_transport() {
-        let v = json!({"playing": true, "tempo": 128.5, "metronome": true, "record_mode": false, "session_record": true});
-        let want = Transport { playing: true, tempo: 128.5, metronome: true, session_record: true, record_mode: false };
+        let v = json!({"playing": true, "tempo": 128.5, "metronome": true, "record_mode": false, "session_record": true,
+            "automation": true, "signature": [6, 8], "record_quantize": 5, "count_in": 2});
+        let (tempo, bar, record_quantize, count_in) = (128.5, 3., 5, 2);
+        let want = Transport {
+            playing: true,
+            tempo,
+            metronome: true,
+            session_record: true,
+            record_mode: false,
+            automation: true,
+            bar,
+            record_quantize,
+            count_in,
+        };
         assert_eq!(transport(&v), want);
     }
 

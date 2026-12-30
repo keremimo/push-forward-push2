@@ -1,6 +1,8 @@
 //! `Ui` with a made-up Live. Each track, scene, clip, device and parameter of it has a number, as in the real one.
 
+mod clips;
 mod device;
+mod edit;
 mod mix;
 mod notes;
 mod own;
@@ -71,6 +73,35 @@ fn transport() -> Value {
     json!({"playing": false, "tempo": 120.0, "metronome": true, "session_record": false, "record_mode": true})
 }
 
+fn line(ns: &str, cmd: &str, more: Value) -> Value {
+    let mut v = json!({"ns": ns, "cmd": cmd});
+    v.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+    v
+}
+
+/// Track 1, and this clip plays there.
+fn own_track(clip: Option<u64>) -> Value {
+    json!({"id": 101, "ref": 1, "kind": "midi", "name": "2-Track", "color": RED, "devices": [], "drum_rack": null,
+           "playing_slot": 0, "fired_slot": -1, "clip_id": clip})
+}
+
+/// As `own.clip` says it.
+fn own_clip(midi: bool) -> Value {
+    let mut c = json!({"id": 1001, "track": 1, "scene": 0, "name": "Bass", "color": RED, "midi": midi, "length": 16.0,
+        "looping": true, "loop_start": 0.0, "loop_end": 16.0, "start": 0.0, "end": 16.0, "signature": [4, 4],
+        "launch_mode": 0, "launch_quantization": 0, "legato": false, "muted": false, "playing": true, "triggered": false,
+        "recording": false, "overdub": false, "automation": false});
+    if !midi {
+        c["warping"] = true.into();
+        c["warp_mode"] = 0.into();
+        c["gain"] = 0.4.into();
+        c["gain_text"] = "0.0 dB".into();
+        c["pitch"] = 0.into();
+        c["fine"] = 0.into();
+    }
+    c
+}
+
 fn error(id: u64, code: &str) -> LiveMsg {
     LiveMsg::Line(json!({"id": id, "ok": false, "error": code}))
 }
@@ -118,6 +149,19 @@ impl Bench {
     /// Plugged in, Live is there, and has said all.
     fn ready() -> Self {
         Self::new(&Value::Null).start()
+    }
+
+    /// Track 1 is ours, and its clip plays.
+    fn clip() -> Self {
+        let mut b = Self::ready();
+        b.topic("tracks", selected(1));
+        b.topic("own.track", own_track(Some(1001)));
+        b.topic("own.clip", own_clip(true));
+        b
+    }
+
+    fn said(&self) -> String {
+        self.view.as_ref().unwrap().said.clone().unwrap_or_default()
     }
 
     fn start(mut self) -> Self {

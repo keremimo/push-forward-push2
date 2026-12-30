@@ -28,6 +28,7 @@ pub enum Switch {
     Metronome,
     SessionRecord,
     RecordMode,
+    Automation,
 }
 
 fn bpm(v: f64) -> String {
@@ -181,6 +182,7 @@ impl Ctx {
             Switch::Metronome => &mut self.set.transport.metronome,
             Switch::SessionRecord => &mut self.set.transport.session_record,
             Switch::RecordMode => &mut self.set.transport.record_mode,
+            Switch::Automation => &mut self.set.transport.automation,
         })
     }
 
@@ -203,6 +205,7 @@ impl Ctx {
             Switch::Metronome => ("transport", json!({"metronome": on})),
             Switch::SessionRecord => ("transport", json!({"session_record": on})),
             Switch::RecordMode => ("transport", json!({"record_mode": on})),
+            Switch::Automation => ("transport", json!({"automation": on})),
         };
         self.ask_as(Ask::Switch(what, on), ns, "set", more);
     }

@@ -5,6 +5,7 @@ mod choices;
 mod device;
 mod mix;
 pub mod notes;
+mod row;
 
 use crate::view::{Body, Knob, Name, View};
 use push_draw::{Canvas, Rgba, text};
@@ -113,6 +114,7 @@ pub fn paint(c: &mut Canvas, v: &View) {
         Body::Mix(m) => mix::draw(&mut p, m),
         Body::Device(d) => device::draw(&mut p, d),
         Body::Choices(c) => choices::draw(&mut p, c),
+        Body::Row(r) => row::draw(&mut p, r),
     }
     about(&mut p, v);
     if let Some((k, column)) = &v.big {

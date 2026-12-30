@@ -14,6 +14,16 @@ pub(super) enum Pick {
     Id(u64),
     /// Device: the first one, when Live said which one that is.
     First,
+    /// Clip: none, but the slot of the own track in this scene.
+    Slot(Spot),
+}
+
+/// A scene.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Spot {
+    /// Live said its place, and we did not see its number yet.
+    At(usize),
+    Is(u64),
 }
 
 impl Pick {
@@ -21,7 +31,7 @@ impl Pick {
         match self {
             Self::Follow => follow.into(),
             Self::Id(n) => id(n),
-            Self::First => Value::Null,
+            Self::First | Self::Slot(_) => Value::Null,
         }
     }
 }
@@ -35,6 +45,8 @@ pub(super) struct Own {
     pub notes: Option<(f64, f64)>,
     /// How many tracks and scenes Live tells of. Not set: 8 x 8.
     pub size: Option<(usize, usize)>,
+    /// From this track and scene on. Not set: from the top left pad.
+    pub from: Option<(usize, usize)>,
     /// What Live has. Empty: nothing.
     pub(super) sent: Map<String, Value>,
 }
@@ -81,7 +93,7 @@ impl Ctx {
     pub fn device_id(&self) -> Option<u64> {
         match self.own.device {
             Pick::Id(id) => Some(id),
-            Pick::First => None,
+            Pick::First | Pick::Slot(_) => None,
             Pick::Follow => self.set.device.get().map(|d| d.id),
         }
     }
@@ -90,6 +102,7 @@ impl Ctx {
     pub fn clip_id(&self) -> Option<u64> {
         match self.own.clip {
             Pick::Id(id) => Some(id),
+            Pick::Slot(_) => None,
             _ => self.track()?.clip,
         }
     }
@@ -159,6 +172,14 @@ impl Ctx {
         self.own.size = size;
     }
 
+    /// For the overview: as much as Live tells of, from this track and scene on.
+    pub fn look_at_block(&mut self, from: Option<(usize, usize)>) {
+        if self.own.from != from {
+            self.own.from = from;
+            self.look_at_set(from.map(|_| (super::BLOCK, super::BLOCK)));
+        }
+    }
+
     /// The same one again: nothing. Live would not tell it once more, and we would wait for ever.
     fn aim(&mut self, at: Pick) {
         let first = self.track().map(|t| t.devices.first().map_or(0, |d| d.id));
@@ -195,6 +216,7 @@ impl Ctx {
                 if self.own.device == Pick::First {
                     self.aim(Pick::First); // now we know which one that is
                 }
+                self.look_in_slot();
             }
             None if self.old_news() => {}
             None if self.own.track == Pick::Follow => self.set.track = Told::Nothing,
@@ -208,7 +230,7 @@ impl Ctx {
                 let ours = match self.own.device {
                     Pick::Id(id) => id == d.id,
                     Pick::Follow => true,
-                    Pick::First => false,
+                    Pick::First | Pick::Slot(_) => false,
                 };
                 if ours {
                     if self.set.device.get().is_none_or(|old| old.id != d.id) {
@@ -236,10 +258,14 @@ impl Ctx {
     pub(super) fn hear_clip(&mut self, data: &Value) {
         match model::clip(data) {
             Some(c) if matches!(self.own.clip, Pick::Id(id) if id != c.id) => {}
+            Some(_) if matches!(self.own.clip, Pick::Slot(_)) => {}
             Some(c) => self.set.clip = Told::Is(c),
             None if self.old_news() => {}
-            None if self.own.clip == Pick::Follow => self.set.clip = Told::Nothing,
-            None => self.pick_clip(None),
+            None if !matches!(self.own.clip, Pick::Id(_)) => self.set.clip = Told::Nothing,
+            None => {
+                self.pick_clip(None);
+                self.say("THE OWN CLIP IS NOT THERE ANY MORE");
+            }
         }
     }
 
@@ -254,7 +280,7 @@ impl Ctx {
 
     /// Tells Live what is ours, if it does not know yet.
     pub(super) fn send_own(&mut self) {
-        let (track, scene) = self.place;
+        let (track, scene) = self.own.from.unwrap_or(self.place);
         let (tracks, scenes) = self.own.size.unwrap_or((super::EIGHT, super::EIGHT));
         let want = [
             ("track", self.own.track.json("selected", |id| track_ref(id).into())),
