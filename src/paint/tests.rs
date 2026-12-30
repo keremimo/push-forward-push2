@@ -1,3 +1,4 @@
+mod read;
 mod samples;
 
 use super::notes::{Area, Roll};

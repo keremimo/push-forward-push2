@@ -42,7 +42,7 @@ fn place(p: &mut Pen, v: &BrowseView) {
     let color = match v.place.tone {
         Tone::Plain => SKY,
         Tone::Care => AMBER,
-        Tone::No => DIM,
+        Tone::No => INK,
         Tone::Busy => {
             p.0.fill(PLACE + GAP, 141, WIDE, 19, INK);
             BLACK
@@ -55,10 +55,10 @@ fn list(p: &mut Pen, x: i32, l: &ListView, n: usize, on: usize) {
     let hand = n == on;
     let letters = (WIDE - 12) / LETTER;
     p.left(x + 6, 14, &l.name, (letters - l.count.len() as i32 - 1).max(0) as usize, if hand { WHITE } else { INK });
-    text::draw(p.0, x + WIDE - 6 - text::width(&l.count), 14, &l.count, DIM);
+    text::draw(p.0, x + WIDE - 6 - text::width(&l.count), 14, &l.count, INK);
     p.0.fill(x, 18, WIDE, 1, if hand { SKY } else { RULE });
     if let Some(note) = l.note {
-        p.left(x + 6, TOP + 11, note, letters as usize, DIM);
+        p.left(x + 6, TOP + 11, note, letters as usize, INK);
     }
     for (i, line) in l.lines.iter().enumerate() {
         let top = TOP + i as i32 * LINE;

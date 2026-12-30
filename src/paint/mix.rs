@@ -1,4 +1,4 @@
-use super::{BLACK, COLUMN, DIM, GAP, INK, Pen, SKY, STATUS, W, YELLOW, center, knob, name, of_track, tabs};
+use super::{BLACK, COLUMN, GAP, INK, Pen, SKY, STATUS, W, YELLOW, center, knob, name, of_track, tabs};
 use crate::pages::mix::MixView;
 
 pub fn draw(p: &mut Pen, m: &MixView) {
@@ -15,7 +15,7 @@ pub fn draw(p: &mut Pen, m: &MixView) {
         (false, true) => "PAGE >",
         (false, false) => "",
     };
-    p.left(4 * COLUMN + 50, STATUS, page, 8, DIM);
+    p.left(4 * COLUMN + 50, STATUS, page, 8, INK);
     if let Some(track) = &m.alone {
         p.left(3 * COLUMN + 6, STATUS, track, 22, INK);
         for (i, k) in m.knobs.iter().enumerate().take(8) {

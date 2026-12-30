@@ -1,4 +1,4 @@
-use super::{AMBER, BIG, BLACK, COLUMN, DIM, GAP, INK, LETTER, Pen, SKY, STATUS, W, YELLOW, center, knob, name, of_track};
+use super::{AMBER, BIG, BLACK, COLUMN, DIM, GAP, INK, LETTER, LINE, Pen, SKY, STATUS, W, YELLOW, center, knob, name, of_track};
 use crate::pages::device::{DeviceView, Tab};
 use push_draw::text;
 
@@ -20,16 +20,16 @@ pub fn draw(p: &mut Pen, d: &DeviceView) {
             STATUS,
             &format!("{} {}/{}", if d.macros { "MACROS" } else { "BANK" }, d.bank + 1, d.banks),
             15,
-            DIM,
+            INK,
         );
     }
     if let Some(none) = d.none {
-        text::draw_scaled(p.0, (W - text::width_scaled(none, BIG)) / 2, 92, BIG, none, DIM);
+        text::draw_scaled(p.0, (W - text::width_scaled(none, BIG)) / 2, 92, BIG, none, INK);
     }
     for (i, k) in d.knobs.iter().enumerate().take(8) {
         p.middle(center(i), 52, 1, &k.name, INK);
         knob(p, i, k, SKY);
-        dot(p, i, d.autos.get(i).copied().unwrap_or(0));
+        dot(p, center(i) + 34, 60, d.autos.get(i).copied().unwrap_or(0));
     }
     for (i, t) in d.tracks.iter().enumerate().take(8) {
         name(p, i, t);
@@ -44,7 +44,6 @@ fn tab(p: &mut Pen, column: usize, t: &Tab, picked: bool) {
     let ink = match t {
         _ if picked => BLACK,
         _ if t.solo => SKY,
-        _ if t.mute || !t.on => DIM,
         _ => INK,
     };
     let word = [(t.mute, "MUTE "), (t.solo, "SOLO "), (!t.on, "OFF ")].into_iter().find(|w| w.0).map_or("", |w| w.1);
@@ -67,14 +66,27 @@ fn way(path: &[String], letters: usize) -> String {
     }
 }
 
+/// What the marks mean, but only of those that are there.
+pub fn legend(p: &mut Pen, autos: &[u8]) {
+    let mut x = LINE;
+    for (mark, there, word) in
+        [(1, autos.contains(&1), "AUTOMATION"), (2, autos.iter().any(|a| *a > 1), "OFF BY HAND: SHIFT + AUTOMATE")]
+    {
+        if there {
+            dot(p, x, STATUS - 8, mark);
+            text::draw(p.0, x + 12, STATUS, word, INK);
+            x += 12 + text::width(word) + 2 * LETTER;
+        }
+    }
+}
+
 /// Automation: it plays, or a hand has overridden it.
-fn dot(p: &mut Pen, column: usize, auto: u8) {
-    let (x, y) = (center(column) + 34, 60);
+fn dot(p: &mut Pen, x: i32, y: i32, auto: u8) {
     match auto {
         0 => {}
         1 => p.0.fill(x, y, 7, 7, YELLOW),
         _ => {
-            p.0.fill(x, y, 7, 7, DIM);
+            p.0.fill(x, y, 7, 7, INK);
             p.0.fill(x + 2, y + 2, 3, 3, super::GROUND);
         }
     }
