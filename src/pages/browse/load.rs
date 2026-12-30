@@ -1,6 +1,6 @@
 //! What the page has Live do: load, play a preview, make a track. And Live's answers.
 
-use super::place::{self, Kind, Mine, Place};
+use super::place::{self, Kind, Mine, New, Place};
 use super::{Browse, PlaceView, Tone, Way, shown};
 use crate::ctx::{Answer, Ctx, track_ref};
 use crate::model;
@@ -59,17 +59,26 @@ impl Browse {
         self.listen = Some(now + LISTEN);
     }
 
+    /// The picked line.
+    fn new_one(&self) -> Option<New> {
+        let at = self.lists.at();
+        Some(New::of(&self.lists.path(at), self.lists.root(at), self.lists.line()?))
+    }
+
     fn kind(&self) -> Option<Kind> {
-        place::kind(&self.lists.path(self.lists.at()), &self.lists.line()?.name)
+        self.new_one()?.kind
     }
 
     /// Why the picked line does not go on the own track.
     pub(super) fn refusal(&self, ctx: &Ctx) -> Option<String> {
-        place::refusal(self.kind(), &ctx.track()?.kind)
+        let new = self.new_one()?;
+        place::refusal(new.kind, &ctx.track()?.kind).or_else(|| {
+            self.lists.line().filter(|l| l.loadable).and(place::keeps(ctx, self.way, self.other, new)).map(Into::into)
+        })
     }
 
     fn place(&self, ctx: &Ctx) -> Option<Place> {
-        place::place(ctx, self.way, self.other, self.mine, self.kind())
+        place::place(ctx, self.way, self.other, self.mine, self.new_one()?)
     }
 
     pub(super) fn can_load(&self, ctx: &Ctx) -> bool {

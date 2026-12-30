@@ -24,11 +24,16 @@ const GAP: i32 = 2;
 const LETTER: i32 = 7;
 /// Big letters are for the values.
 const BIG: i32 = 2;
+/// A ground so light has black letters.
+const READS: f64 = 160.;
+/// Where the line about what just happened starts.
+const LINE: i32 = 570;
 /// The line that its letters stand on.
 const STATUS: i32 = 33;
 
 const GROUND: Rgba = rgb(8, 10, 12);
 const RULE: Rgba = rgb(0x2a, 0x30, 0x36);
+/// Only for what can not be used now, and for lines. Text that must be read is in `INK`: with USB power the screen is dark.
 const DIM: Rgba = rgb(0x84, 0x90, 0x9b);
 const INK: Rgba = rgb(0xcc, 0xcc, 0xcc);
 const WHITE: Rgba = rgb(255, 255, 255);
@@ -137,7 +142,7 @@ fn say(p: &mut Pen, s: &str) {
         "USER MODE" => "ALL CONTROLS GO TO ITS USER PORT, FOR YOUR OWN MIDI MAPPING IN LIVE. PRESS USER TO GO BACK",
         _ => return,
     };
-    text::draw(p.0, (W - text::width(hint)) / 2, 112, hint, DIM);
+    text::draw(p.0, (W - text::width(hint)) / 2, 112, hint, INK);
 }
 
 /// The line about the Set.
@@ -149,18 +154,20 @@ fn about(p: &mut Pen, v: &View) {
     // no lights is worse than all else, dim ones are not
     let dark = v.note.filter(|n| n.starts_with("LIGHTS OFF"));
     if let Some(line) = dark.or(v.said.as_deref()).or(v.note) {
-        p.left(570, STATUS, line, 54, AMBER);
+        p.left(LINE, STATUS, line, 54, AMBER);
+    } else if let Body::Device(d) = &v.body {
+        device::legend(p, &d.autos);
     }
 }
 
 fn about_set(p: &mut Pen, v: &View) {
     if v.tempo > 0. {
-        p.left(6, STATUS, &format!("{:.2} BPM", v.tempo.min(999.)), 15, DIM);
+        p.left(6, STATUS, &format!("{:.2} BPM", v.tempo.min(999.)), 15, INK);
     }
     if let Some(m) = &v.master {
-        p.left(COLUMN + 6, STATUS, &format!("MASTER {}", m.text), 16, DIM);
+        p.left(COLUMN + 6, STATUS, &format!("MASTER {}", m.text), 16, INK);
     }
-    p.left(2 * COLUMN + 6, STATUS, &format!("SCENES {}-{}", v.scene + 1, v.scene + 8), 15, DIM);
+    p.left(2 * COLUMN + 6, STATUS, &format!("SCENES {}-{}", v.scene + 1, v.scene + 8), 15, INK);
 }
 
 /// What the upper buttons do.
@@ -209,15 +216,28 @@ fn big(p: &mut Pen, k: &Knob, column: Option<usize>) {
 /// A track, above its button.
 fn name(p: &mut Pen, column: usize, t: &Name) {
     let (x, color) = (column as i32 * COLUMN + GAP, of_track(t.color));
-    let color = if t.mute { blend(color, GROUND, 0.6) } else { color };
-    p.0.fill(x, 138, COLUMN - 2 * GAP, if t.picked { H - 138 } else { 3 }, color);
-    let ink = match t {
-        _ if t.picked && light(color) > 90. => BLACK,
-        _ if t.mute => DIM,
-        _ if t.picked => WHITE,
-        _ => INK,
+    let color = match t.mute {
+        true => blend(color, GROUND, 0.6),
+        // black letters on it
+        false if t.picked && light(color) < READS => blend(color, WHITE, (READS - light(color)) / (255. - light(color))),
+        false => color,
     };
-    p.middle(center(column), 155, 1, &t.text, ink);
+    p.0.fill(x, 138, COLUMN - 2 * GAP, if t.picked { H - 138 } else { 3 }, color);
+    let ink = match t.picked {
+        true if !t.mute => BLACK,
+        true => WHITE,
+        false => INK,
+    };
+    // M and S, and the name in the room that is left
+    let mut left = x;
+    for (_, letter, color) in [(t.mute, "M", YELLOW), (t.solo, "S", SKY)].into_iter().filter(|l| l.0) {
+        p.0.fill(left, 143, LETTER + 4, 15, color);
+        text::draw(p.0, left + 2, 155, letter, BLACK);
+        left += LETTER + 6;
+    }
+    let right = x + COLUMN - 2 * GAP;
+    let s = text::truncate(&t.text, ((right - left - 2) / LETTER) as usize);
+    text::draw(p.0, (left + right - text::width(&s)) / 2, 155, &s, ink);
 }
 
 #[cfg(test)]

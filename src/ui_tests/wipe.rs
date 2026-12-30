@@ -108,7 +108,10 @@ fn automation_goes_first_then_the_value() {
     let mut b = automated(1);
     assert_eq!(page(&b).autos[..2], [1, 0]);
     b.press(Button::Delete);
-    assert_eq!((b.press(KNOB), said(&b)), (vec![clear(44, 200_001)], "AUTOMATION DELETED: P1"));
+    let sent = b.press_all(KNOB);
+    assert_eq!((&sent[0].1, said(&b)), (&clear(44, 200_001), "")); // Live did not do it yet
+    b.answer(sent[0].0, Value::Null);
+    assert_eq!(said(&b), "AUTOMATION DELETED: P1");
     let mut d = device(0, 0, "Serum 2", 20);
     d["params"][1]["default"] = 0.25.into();
     b.topic("own.device", d);
@@ -230,4 +233,64 @@ fn what_can_have_no_automation_says_so() {
     for knob in [KNOB, Input::Touch(Enc::Tempo, true)] {
         assert_eq!((both(&mut b, &[knob], Button::Automate), said(&b)), (vec![], "THIS HAS NO AUTOMATION"));
     }
+}
+
+/// Live says it only with the own track, and not with all tracks.
+#[test]
+fn automation_of_the_mixer_goes_first_too() {
+    let mut b = automated(0);
+    b.press(Button::Mix);
+    let auto = |id: usize, auto: u8| json!({"id": id, "v": 0.5, "min": 0.0, "max": 1.0, "display": "x", "auto": auto});
+    let track = |on: u8| {
+        let mut t = own_track(0, &["Serum 2"]);
+        t["clip_id"] = 44.into();
+        (t["volume"], t["pan"], t["sends"]) = (auto(71, on), auto(72, on), json!([auto(73, 0), auto(74, on)]));
+        t
+    };
+    let reset = |what: &str| json!({"ns": "track", "cmd": "reset", "track": "id:100", "what": what});
+    for (mode, id, what, name) in
+        [(0, 71, "volume", "1-TRACK VOLUME"), (1, 72, "pan", "1-TRACK PAN"), (3, 74, "send:1", "1-TRACK SEND B")]
+    {
+        b.press(Button::Upper(mode));
+        b.press(Button::Delete);
+        b.topic("own.track", track(1));
+        let sent = b.press_all(KNOB);
+        assert_eq!(sent[0].1, clear(44, id), "{what}");
+        b.answer(sent[0].0, Value::Null);
+        assert_eq!(said(&b), format!("AUTOMATION DELETED: {name}"));
+        b.topic("own.track", track(0));
+        assert_eq!(b.press(KNOB), [reset(what)]);
+        b.release(Button::Delete);
+    }
+    // the send that has none
+    b.press(Button::Upper(2));
+    b.press(Button::Delete);
+    b.topic("own.track", track(1));
+    assert_eq!(b.press(KNOB), [reset("send:0")]);
+}
+
+#[test]
+fn what_was_not_there_is_not_called_deleted() {
+    // not this knob
+    let mut b = automated(0);
+    b.press(Button::Delete);
+    b.press(Button::Automate);
+    let id = b.press_all(KNOB)[0].0;
+    b.answer(id, Value::Null);
+    assert_eq!(said(&b), "NO AUTOMATION NOW: P1");
+    b.release(Button::Automate);
+    b.release(Button::Delete);
+    // nothing in the clip
+    b.topic("own.clip", json!({"id": 44, "automation": false}));
+    b.press(Button::Delete);
+    b.press(Button::Automate);
+    let id = b.all(Msg::Input(Input::Release(Button::Automate)))[0].0;
+    b.answer(id, Value::Null);
+    assert_eq!(said(&b), "THE CLIP HAD NO AUTOMATION");
+    // Live said no
+    let mut b = automated(1);
+    b.press(Button::Delete);
+    let id = b.press_all(KNOB)[0].0;
+    b.live(error(id, "no_clip"));
+    assert_eq!(said(&b), "THE CLIP IS NOT THERE ANY MORE");
 }

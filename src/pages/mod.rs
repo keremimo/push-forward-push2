@@ -13,6 +13,7 @@ pub mod scale;
 pub mod setup;
 pub mod steps;
 
+use crate::alone;
 use crate::ctx::{Ctx, EIGHT, News, Switch, What};
 use crate::keys::{Button, Input};
 use crate::lights::{self, Lamps};
@@ -96,15 +97,15 @@ pub fn lower(ctx: &mut Ctx, n: u8) {
     }
 }
 
-/// The button of a track: mute, solo or fold while their button is held, else it picks the track.
+/// The button of a track: stop, mute, solo or fold while their button is held, else it picks the track.
 pub fn press_track(ctx: &mut Ctx, id: u64) {
     let group = ctx.find_track(id).is_some_and(|t| t.folded.is_some());
     if ctx.held.with(Button::Delete) {
         ctx.say("DELETE TRACKS ON THE PUSH 3");
-    } else if ctx.held.with(Button::Mute) {
-        ctx.switch(Switch::Mute(id));
-    } else if ctx.held.with(Button::Solo) {
-        ctx.switch(Switch::Solo(id));
+    } else if ctx.held.with(Button::StopClip) {
+        alone::stop(ctx, id);
+    } else if let Some(b) = alone::held_switch(ctx) {
+        alone::switch(ctx, b, id);
     } else if group && ctx.held.with(Button::Shift) {
         ctx.switch(Switch::Fold(id));
     } else {

@@ -22,8 +22,8 @@ pub fn draw(p: &mut Pen, v: &ClipView) {
         name(p, i, t);
     }
     if let Some((what, hint)) = v.none {
-        text::draw_scaled(p.0, (W - text::width_scaled(what, BIG)) / 2, 84, BIG, what, DIM);
-        text::draw(p.0, (W - text::width(hint)) / 2, 110, hint, DIM);
+        text::draw_scaled(p.0, (W - text::width_scaled(what, BIG)) / 2, 84, BIG, what, INK);
+        text::draw(p.0, (W - text::width(hint)) / 2, 110, hint, INK);
         return;
     }
     p.0.fill(3 * COLUMN + 6, STATUS - 9, 9, 9, of_track(v.color));
@@ -63,7 +63,7 @@ fn flag(p: &mut Pen, at: f64, to: i32) {
 
 /// A knob without its ring: the picture is there.
 pub fn value(p: &mut Pen, column: usize, k: &Knob) {
-    p.middle(center(column), 111, 1, &k.name, DIM);
+    p.middle(center(column), 111, 1, &k.name, INK);
     let (base, scale) = if k.text.len() <= 8 { (131, BIG) } else { (127, 1) };
     p.middle(center(column), base, scale, &k.text, if k.on { WHITE } else { DIM });
 }

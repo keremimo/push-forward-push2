@@ -4,17 +4,13 @@ use super::shelf::{Shelf, own};
 use super::*;
 use crate::pages::browse::Tone;
 
-const LOAD: Button = Button::Lower(6);
+pub(super) const LOAD: Button = Button::Lower(6);
 const STAY: Button = Button::Lower(7);
 const PREVIEW: Button = Button::Lower(0);
 
 impl Shelf {
-    fn place(&self) -> &str {
-        &self.page().place.text
-    }
-
     /// What went to Live since the last look, with the name of the item.
-    fn sent(&mut self) -> Vec<Value> {
+    pub(super) fn sent(&mut self) -> Vec<Value> {
         let mut log = std::mem::take(&mut self.log);
         log.retain(|v| v["ns"] == "browser" || v["cmd"] == "create");
         for v in log.iter_mut().filter(|v| !v["item"].is_null()) {
@@ -24,7 +20,7 @@ impl Shelf {
     }
 
     /// Live's answer to the last question of this name.
-    fn done(&mut self, cmd: &str, data: Result<Value, &str>) {
+    pub(super) fn done(&mut self, cmd: &str, data: Result<Value, &str>) {
         let i = self.open.iter().rposition(|(_, v)| v["cmd"] == cmd).unwrap_or_else(|| panic!("no {cmd}: {:?}", self.open));
         let id = self.open.remove(i).0;
         self.answer(id, data);
@@ -35,8 +31,9 @@ impl Shelf {
     }
 
     /// What Live says when the own device is this one.
-    fn device(&mut self, id: u64, name: &str) {
-        self.b.topic("own.device", json!({"id": id, "name": name, "path": [], "params": []}));
+    pub(super) fn device(&mut self, id: u64, name: &str) {
+        let kind = if ["Echo", "Reverb", "EQ", "EQ Eight"].contains(&name) { 2 } else { 1 };
+        self.b.topic("own.device", json!({"id": id, "name": name, "type": kind, "path": [], "params": []}));
     }
 
     fn lit(&self, b: Button) -> bool {
@@ -44,7 +41,7 @@ impl Shelf {
     }
 }
 
-fn load_on(name: &str, more: Value) -> Value {
+pub(super) fn load_on(name: &str, more: Value) -> Value {
     let mut v = json!({"ns": "browser", "cmd": "load_on", "item": name, "track": "id:100"});
     v.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
     v
@@ -148,49 +145,6 @@ fn add_device_goes_beside_the_picked_one() {
     let mut s = Shelf::with(Button::AddDevice, "midi", &[]);
     s.walk(&["Audio Effects", "Echo"]);
     assert_eq!(s.place(), "ON 1-Track");
-}
-
-#[test]
-fn a_drum_pad_gets_it() {
-    let own = |s: &mut Shelf, rack: u64| {
-        s.b.topic(
-            "own.track",
-            json!({"id": TRACK, "kind": "midi", "name": "x", "drum_rack": rack,
-                                      "devices": [{"id": 7, "name": "Kit", "type": 1}, {"id": 8, "name": "EQ", "type": 2}]}),
-        );
-    };
-    let mut s = Shelf::new();
-    own(&mut s, 7);
-    s.b.ui.ctx.drum_pad = Some((7, 36));
-    s.walk(&["Samples", "s0.wav"]);
-    assert_eq!(s.place(), "ON PAD C1");
-    s.press(STAY);
-    assert_eq!(s.sent(), [load_on("s0.wav", json!({"pad": 36}))]);
-    s.done("load_on", loaded(30));
-    s.run(25);
-    s.b.topic(
-        "own.device",
-        json!({"id": 30, "name": "s0", "params": [], "path": [{"id": 7, "name": "Kit"}, {"id": 9, "name": "s0"}]}),
-    );
-    assert_eq!(s.place(), "ON PAD C1"); // again there
-    // another device is picked, or the pad is of another rack: not the pad
-    s.b.ui.ctx.pick_device(8);
-    s.run(25);
-    s.device(8, "EQ");
-    assert_ne!(s.place(), "ON PAD C1");
-    s.b.ui.ctx.pick_device(7);
-    s.run(25);
-    s.device(7, "Kit");
-    assert_eq!(s.place(), "ON PAD C1");
-    // Shift + Browse: the whole kit
-    s.press(Button::Shift);
-    s.press(Button::Browse);
-    s.b.release(Button::Shift);
-    s.run(25);
-    assert_eq!(s.place(), "REPLACE Kit");
-    s.press(Button::Browse);
-    own(&mut s, 77);
-    assert_ne!(s.place(), "ON PAD C1");
 }
 
 /// The script tried, and Live put it somewhere else. Then nothing was deleted.
@@ -329,7 +283,7 @@ fn a_load_of_what_live_forgot_finds_it_first() {
     s.run(300);
     assert_eq!(s.sent(), [load_on("Analog", json!({"replace": 7}))]);
     s.done("load_on", Err("gone")); // once is enough
-    assert_eq!(s.said(), Some("LIVE SAYS NO: GONE"));
+    assert_eq!(s.said(), Some("IT IS NOT THERE ANY MORE"));
     // it is not there any more: nothing else is loaded
     s.press(LOAD);
     s.sent();

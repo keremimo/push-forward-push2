@@ -31,6 +31,17 @@ pub fn first(ctx: &mut Ctx, i: Input) -> bool {
         Input::Touch(_, true) | Input::Turn(..) | Input::Press(Button::Delete) if ctx.held.is(Button::Automate) => {
             ctx.clips.not_all = true;
         }
+        Input::Press(Button::Duplicate) => _ = ctx.end_taken(), // the pads can have missed that it was let go
+        // of a clip or a scene
+        Input::Pad { velocity: 1.., .. } | Input::Press(Button::Scene(_)) if ctx.held.with(Button::Automate) => {
+            ctx.clips.not_all = true;
+        }
+        // the page has another use for these: not the track too
+        Input::Press(Button::Upper(_)) => {
+            for b in [Button::Mute, Button::Solo, Button::StopClip] {
+                ctx.held.with(b);
+            }
+        }
         // the first of the two that is let go: fingers do not go up in order
         Input::Release(b @ (Button::Automate | Button::Delete)) => {
             let other = if b == Button::Delete { Button::Automate } else { Button::Delete };

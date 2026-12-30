@@ -285,6 +285,9 @@ fn automation() {
     assert_eq!(b.press(Button::Automate), [t("restore_automation", json!({}))]);
     b.release(Button::Automate);
     b.release(Button::Shift);
+    let mut c = own_clip(true);
+    c["automation"] = true.into();
+    b.topic("own.clip", c);
     b.press(Button::Delete);
     assert_eq!(b.press(Button::Automate), NONE); // a knob can follow: then only its automation is meant
     b.wait(600);
@@ -370,4 +373,35 @@ fn an_audio_track_that_is_not_armed_says_how() {
     let id = Bench::asked(&b.press_all(Button::Record), "record")[0];
     b.live(error(id, "not_armed"));
     assert_eq!(b.said(), "ARM WITH SHIFT + RECORD");
+}
+
+/// Until something is picked, the own track is the one that is selected on the Push 3. The slot belongs to the track before.
+#[test]
+fn the_slot_of_a_new_clip_stays_on_its_track() {
+    let mut b = Bench::clip();
+    let id = Bench::asked(&b.press_all(Button::New), "new")[0];
+    assert_eq!(b.own["track"], "id:101");
+    b.topic("tracks", selected(6));
+    b.answer(id, json!({"scene": 3}));
+    assert_eq!(b.press(Button::Record)[0]["track"], "id:101");
+}
+
+#[test]
+fn live_says_no_in_words() {
+    for (code, words) in [
+        ("recording", "NOT WHILE THE CLIP RECORDS"),
+        ("busy", "LIVE IS BUSY: TRY AGAIN"),
+        ("not_loadable", "LIVE CANNOT LOAD THIS"),
+        ("not_a_drum_rack", "THIS IS NO DRUM RACK"),
+        ("too_big", "TOO MUCH AT ONCE"),
+        ("gone", "IT IS NOT THERE ANY MORE"),
+        ("not_sliced", "THE SIMPLER HAS NO SLICES"),
+        ("bad_arg", "LIVE DOES NOT TAKE THIS VALUE"),
+        ("bad_pad", "THE DRUM PAD IS EMPTY"),
+    ] {
+        let mut b = Bench::clip();
+        let id = b.press_all(Button::DoubleLoop)[0].0;
+        b.live(error(id, code));
+        assert_eq!(b.said(), words);
+    }
 }

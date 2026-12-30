@@ -1,9 +1,9 @@
-use super::{BIG, BLACK, COLUMN, DIM, GAP, H, INK, Pen, RULE, SKY, W, WHITE, center};
+use super::{BIG, BLACK, COLUMN, GAP, H, INK, Pen, RULE, SKY, W, WHITE, center};
 use crate::pages::row::RowView;
 use push_draw::text;
 
 pub fn draw(p: &mut Pen, v: &RowView) {
-    for (s, base, scale, color) in [(&v.title, 78, BIG, WHITE), (&v.line, 108, 1, DIM)] {
+    for (s, base, scale, color) in [(&v.title, 78, BIG, WHITE), (&v.line, 108, 1, INK)] {
         let s = text::truncate(s, ((W - 12) / (7 * scale)) as usize);
         text::draw_scaled(p.0, (W - text::width_scaled(&s, scale)) / 2, base, scale, &s, color);
     }

@@ -6,6 +6,7 @@ mod row;
 pub use row::{Level, Row, Tab};
 
 use super::{Page, lower, name_lamps, names, upper_lamps};
+use crate::alone;
 use crate::ctx::{Ctx, EIGHT, News, Switch, Told, What};
 use crate::keys::{Button, Dir, Input};
 use crate::lights::Lamps;
@@ -52,6 +53,8 @@ pub struct DevicePage {
     last: Option<Device>,
     /// Which pad of this drum rack is picked?
     asked: Option<(u64, u64)>,
+    /// Devices that Live deletes: our question, and the name.
+    deletes: Vec<(u64, String)>,
 }
 
 /// Without "Device On", and without macros that Live does not show.
@@ -91,8 +94,8 @@ impl DevicePage {
             self.delete(ctx, &row, n);
         } else if ctx.held.with(Button::Shift) {
             ctx.switch(Switch::Device(tab.id));
-        } else if ctx.held.is(Button::Mute) || ctx.held.is(Button::Solo) {
-            // only chains have that
+        } else if let Some(b) = alone::held_switch(ctx) {
+            ctx.say(&format!("{} DOES NOTHING WITH A DEVICE", alone::word(b)));
         } else if row.picked == Some(n) && ctx.locked() {
             self.go_in(ctx);
         } else {
@@ -173,8 +176,7 @@ impl DevicePage {
             }
         }
         let tab = &row.tabs[n];
-        ctx.ask("device", "delete", json!({"device_id": tab.id}));
-        ctx.say(&format!("DELETED: {}", tab.name));
+        self.deletes.push((ctx.ask("device", "delete", json!({"device_id": tab.id})), tab.name.clone()));
     }
 
     fn shift(&mut self, ctx: &mut Ctx, by: isize) {
@@ -238,7 +240,10 @@ impl Page for DevicePage {
             Input::Press(Button::Page(dir)) if ctx.held.is(Button::Shift) => self.scroll(ctx, dir == Dir::Right),
             Input::Press(Button::Page(Dir::Left)) => self.bank = self.bank.saturating_sub(1),
             Input::Press(Button::Page(_)) => self.bank = (self.bank + 1).min(banks(ctx).saturating_sub(1)),
-            Input::Press(Button::Arrow(dir @ (Dir::Left | Dir::Right))) if ctx.held.with(Button::Duplicate) => {
+            // with a clip that was taken it goes to the pads: they look for a place for it
+            Input::Press(Button::Arrow(dir @ (Dir::Left | Dir::Right)))
+                if ctx.taken_clip().is_none() && ctx.held.with(Button::Duplicate) =>
+            {
                 self.shift(ctx, if dir == Dir::Right { 1 } else { -1 });
             }
             Input::Press(Button::Lower(n)) => lower(ctx, n),
@@ -268,6 +273,13 @@ impl Page for DevicePage {
         let News::Answer(a) = n else {
             return false;
         };
+        if let Some(i) = self.deletes.iter().position(|d| d.0 == a.id) {
+            let (_, name) = self.deletes.swap_remove(i);
+            if a.data.is_ok() {
+                ctx.say(&format!("DELETED: {name}"));
+            }
+            return a.data.is_ok();
+        }
         let Some((_, rack)) = self.asked.take_if(|asked| asked.0 == a.id) else {
             return false;
         };

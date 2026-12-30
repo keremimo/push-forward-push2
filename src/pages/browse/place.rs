@@ -2,8 +2,7 @@
 
 use super::{PlaceView, Tone, Way};
 use crate::ctx::{Ctx, Told};
-use crate::model::Device;
-use crate::model::note_name;
+use crate::model::{Line, note_name};
 use serde_json::{Value, json};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -14,24 +13,58 @@ pub enum Kind {
     /// Sound: a Simpler on a MIDI track, a clip on an audio track.
     Sample,
     Clip,
+    /// A whole Set of Live.
+    Set,
 }
 
-/// Live does not say it, so by the folders on the way, and by the end of the name. None: it can be anything.
-pub fn kind(path: &[&str], name: &str) -> Option<Kind> {
-    let end = name.rsplit_once('.').map_or(String::new(), |n| n.1.to_ascii_lowercase());
-    match end.as_str() {
-        "wav" | "aif" | "aiff" | "flac" | "mp3" | "ogg" | "m4a" => return Some(Kind::Sample),
-        "alc" | "mid" | "midi" => return Some(Kind::Clip),
+/// The line that can be loaded.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct New {
+    /// None: it can be anything.
+    pub kind: Option<Kind>,
+    /// A drum rack with all its pads.
+    pub kit: bool,
+}
+
+impl New {
+    /// `path`: the names of the folders around it. `root`: the first of them, in the script's words.
+    pub fn of(path: &[&str], root: &str, line: &Line) -> Self {
+        let name = line.name.to_ascii_lowercase();
+        let (stem, end) = name.rsplit_once('.').unwrap_or((&name, ""));
+        let drums = root == "drums" || path.first() == Some(&"Drums");
+        let kit = name == "drum rack" || (end == "adg" && (drums || stem.ends_with("kit")));
+        Self { kind: kind(path, root, line, end), kit }
+    }
+}
+
+/// What Live says it is, else by the end of the name, else by the folders on the way.
+fn kind(path: &[&str], root: &str, line: &Line, end: &str) -> Option<Kind> {
+    match line.kind.as_str() {
+        "instrument" => return Some(Kind::Instrument),
+        "midi_effect" => return Some(Kind::MidiEffect),
+        "audio_effect" => return Some(Kind::Effect),
+        "sample" => return Some(Kind::Sample),
+        "clip" | "midi_file" => return Some(Kind::Clip),
+        "set" => return Some(Kind::Set),
+        "plugin" => return None,
         _ => {}
     }
-    let mut way = path.iter().copied().chain([name]);
-    match way.next()? {
-        "Sounds" | "Drums" | "Instruments" => Some(Kind::Instrument),
-        "MIDI Effects" => Some(Kind::MidiEffect),
-        "Audio Effects" => Some(Kind::Effect),
-        "Samples" => Some(Kind::Sample),
-        "Clips" => Some(Kind::Clip),
-        "Max for Live" => match way.next()? {
+    match end {
+        "wav" | "aif" | "aiff" | "flac" | "mp3" | "ogg" | "m4a" => return Some(Kind::Sample),
+        "alc" | "mid" | "midi" => return Some(Kind::Clip),
+        "als" => return Some(Kind::Set),
+        _ => {}
+    }
+    let mut way = path.iter().copied().chain([line.name.as_str()]);
+    let first = way.next()?;
+    let root = [root, &line.key].into_iter().find(|r| !r.is_empty()).unwrap_or(first);
+    match root {
+        "sounds" | "drums" | "instruments" | "Sounds" | "Drums" | "Instruments" => Some(Kind::Instrument),
+        "midi_effects" | "MIDI Effects" => Some(Kind::MidiEffect),
+        "audio_effects" | "Audio Effects" => Some(Kind::Effect),
+        "samples" | "Samples" => Some(Kind::Sample),
+        "clips" | "Clips" => Some(Kind::Clip),
+        "max_for_live" | "Max for Live" => match way.next()? {
             "Max Instrument" => Some(Kind::Instrument),
             "Max MIDI Effect" => Some(Kind::MidiEffect),
             "Max Audio Effect" => Some(Kind::Effect),
@@ -41,8 +74,21 @@ pub fn kind(path: &[&str], name: &str) -> Option<Kind> {
     }
 }
 
+/// Of a device that is there, as Live counts.
+fn there(kind: u8) -> Option<Kind> {
+    match kind {
+        1 => Some(Kind::Instrument),
+        2 => Some(Kind::Effect),
+        4 => Some(Kind::MidiEffect),
+        _ => None,
+    }
+}
+
 /// Why a track of this kind does not take it.
 pub fn refusal(kind: Option<Kind>, track: &str) -> Option<String> {
+    if kind == Some(Kind::Set) {
+        return Some("SETS ARE OPENED ON THE PUSH 3".into());
+    }
     let on = match track {
         "audio" => "AN AUDIO TRACK",
         "group" => "A GROUP",
@@ -57,6 +103,37 @@ pub fn refusal(kind: Option<Kind>, track: &str) -> Option<String> {
         _ => return None,
     };
     Some(format!("NO {what} ON {on}"))
+}
+
+/// The own device is the drum rack of the track, or in it, or there is none: this is the number of the rack.
+fn rack(ctx: &Ctx) -> Option<u64> {
+    let device = ctx.set.device.get();
+    ctx.track()?.drum_rack.filter(|rack| device.is_none_or(|d| d.id == *rack || d.path.iter().any(|p| p.0 == *rack)))
+}
+
+/// The pad that was picked here gets it.
+fn pad(ctx: &Ctx, way: Way, other: bool, new: New) -> Option<u8> {
+    let picked = ctx.drum_pad.filter(|p| ctx.drum_pad_ours && Some(p.0) == rack(ctx))?;
+    (way == Way::Browse && !other && !new.kit).then_some(picked.1)
+}
+
+/// Why it is not loaded: a whole rack would go away for one sound. Live has one instrument in a chain, and takes the old
+/// one away for the new one, whatever effect is picked and wherever we want it.
+pub fn keeps(ctx: &Ctx, way: Way, other: bool, new: New) -> Option<&'static str> {
+    let track = ctx.track().filter(|t| t.kind == "midi")?;
+    if new.kit || !matches!(new.kind, Some(Kind::Instrument | Kind::Sample)) || pad(ctx, way, other, new).is_some() {
+        return None;
+    }
+    let beside = match &ctx.set.device {
+        Told::Waiting => return None,
+        told => told.get().filter(|d| !d.path.is_empty()).map_or(&track.devices, |d| &d.siblings),
+    };
+    let old = beside.iter().find(|x| there(x.kind) == Some(Kind::Instrument))?;
+    if old.drums || track.drum_rack == Some(old.id) {
+        let helps = way == Way::Browse && !other && rack(ctx) == Some(old.id);
+        return Some(if helps { "HIT A PAD FIRST" } else { "ONLY A KIT REPLACES A DRUM RACK" });
+    }
+    (new.kind == Some(Kind::Sample) && old.chains > 0).then_some("A SAMPLE REPLACES NO RACK")
 }
 
 /// The number is Live's, of a device.
@@ -105,48 +182,57 @@ pub struct Mine {
 
 /// None: Live did not say yet what is there.
 ///
+/// Only a device of the same kind goes away for the new one, and only if both kinds are known: an effect in place of an
+/// instrument makes the track silent.
+///
 /// `other`: Shift was held when the page opened.
-pub fn place(ctx: &Ctx, way: Way, other: bool, mine: Option<Mine>, new: Option<Kind>) -> Option<Place> {
+pub fn place(ctx: &Ctx, way: Way, other: bool, mine: Option<Mine>, new: New) -> Option<Place> {
     let track = ctx.track()?;
     if ctx.set.device == Told::Waiting {
         return None;
     }
     let midi = track.kind == "midi";
-    if new == Some(Kind::Clip) || (new == Some(Kind::Sample) && !midi) {
-        return Some(Place::Clip(track.name.clone()));
-    }
-    let new = if new == Some(Kind::Sample) { Some(Kind::Instrument) } else { new };
+    let kind = match new.kind {
+        Some(Kind::Clip) => return Some(Place::Clip(track.name.clone())),
+        Some(Kind::Sample) if !midi => return Some(Place::Clip(track.name.clone())),
+        Some(Kind::Sample) => Some(Kind::Instrument),
+        kind => kind,
+    };
     let device = ctx.set.device.get();
-    if way == Way::Browse
-        && !other
-        && let Some((rack, note)) = ctx.drum_pad
-        && Some(rack) == track.drum_rack
-        && device.is_none_or(|d| d.id == rack || d.path.iter().any(|p| p.0 == rack))
-    {
+    if let Some(note) = pad(ctx, way, other, new) {
         return Some(Place::Pad(note));
     }
     let on_track = Place::Track(track.name.clone());
-    let Some(Device { id, name, .. }) = device else {
+    let Some(d) = device else {
         return Some(on_track);
     };
-    let (id, name) = (*id, name.clone());
-    let mine = mine.filter(|m| m.id == id);
-    let old = match mine {
-        Some(m) => m.kind,
-        None => match track.devices.iter().find(|d| d.id == id).map_or(0, |d| d.kind) {
-            1 => Some(Kind::Instrument),
-            2 => Some(Kind::Effect),
-            4 => Some(Kind::MidiEffect),
-            _ => None,
-        },
+    let around = d.path.iter().find(|p| new.kit && Some(p.0) == rack(ctx));
+    let (id, name, old, inside, beside) = match around {
+        // a kit is for the whole rack, never for the pad that the own device is on
+        Some((id, name)) => (*id, name.clone(), Some(Kind::Instrument), false, &track.devices),
+        None => {
+            let inside = !d.path.is_empty();
+            let beside = if inside { &d.siblings } else { &track.devices };
+            let listed = beside.iter().find(|x| x.id == d.id).and_then(|x| there(x.kind));
+            let loaded = mine.filter(|m| m.id == d.id).and_then(|m| m.kind);
+            (d.id, d.name.clone(), there(d.kind).or(listed).or(loaded), inside, beside)
+        }
     };
-    // an effect in place of an instrument makes the track silent
-    let same = old.is_none() || new.is_none() || old == new;
+    let mine = mine.is_some_and(|m| m.id == id);
+    let same = kind.is_some() && old == kind;
+    // there is room for one instrument: Live takes the old one away itself
+    let synth = beside.iter().find(|x| kind == Some(Kind::Instrument) && x.kind == 1);
+    if let (Way::Browse, false, Some(x)) = (way, same, synth) {
+        return Some(Place::Replace(x.id, x.name.clone()));
+    }
     Some(match way {
         Way::Browse if same => Place::Replace(id, name),
-        Way::AddDevice | Way::AddTrack if mine.is_some() && same => Place::Replace(id, name),
+        Way::AddDevice | Way::AddTrack if mine && same => Place::Replace(id, name),
         Way::AddDevice if other => Place::Before(id, name),
         Way::AddDevice => Place::After(id, name),
+        // behind an instrument it hears no notes
+        Way::Browse if inside && kind == Some(Kind::MidiEffect) => Place::Before(id, name),
+        Way::Browse if inside => Place::After(id, name),
         _ => on_track,
     })
 }
@@ -167,7 +253,8 @@ mod tests {
             (&["Packs", "Sounds"], "Bass.adg", None),
             (&["User Library"], "Beat.alc", Some(Kind::Clip)),
         ] {
-            assert_eq!(kind(path, name), want, "{path:?} {name}");
+            let line = Line { name: name.into(), ..Line::default() };
+            assert_eq!(New::of(path, "", &line).kind, want, "{path:?} {name}");
         }
     }
 

@@ -19,6 +19,11 @@ pub struct Line {
     pub folder: bool,
     pub loadable: bool,
     pub device: bool,
+    /// `instrument`, `audio_effect`, `midi_effect`, `sample`, `clip`, `midi_file`, `set`, `preset`, `plugin`. Empty: Live
+    /// does not say.
+    pub kind: String,
+    /// Of a root, whatever its name is in the language of Live: for example `sounds`.
+    pub key: String,
 }
 
 pub fn folder(v: &Value) -> Folder {
@@ -28,6 +33,8 @@ pub fn folder(v: &Value) -> Folder {
         folder: yes(&v["folder"]),
         loadable: yes(&v["loadable"]),
         device: yes(&v["device"]),
+        kind: text(&v["kind"]),
+        key: text(&v["key"]),
     };
     Folder { total: count(&v["total"]), lines: list(&v["items"]).iter().map(line).collect() }
 }

@@ -258,7 +258,15 @@ impl Ctx {
             "no_clip" => "NO CLIP".into(),
             "cannot_arm" => "THIS TRACK CANNOT BE ARMED".into(),
             "refused" => "LIVE DOES NOT ALLOW THAT".into(),
-            "bad_track" | "bad_scene" | "bad_device" | "bad_param" | "bad_chain" => "IT IS NOT THERE ANY MORE".into(),
+            "recording" => "NOT WHILE THE CLIP RECORDS".into(),
+            "busy" => "LIVE IS BUSY: TRY AGAIN".into(),
+            "not_loadable" => "LIVE CANNOT LOAD THIS".into(),
+            "not_a_drum_rack" => "THIS IS NO DRUM RACK".into(),
+            "too_big" => "TOO MUCH AT ONCE".into(),
+            "not_sliced" => "THE SIMPLER HAS NO SLICES".into(),
+            "bad_arg" => "LIVE DOES NOT TAKE THIS VALUE".into(),
+            "bad_pad" => "THE DRUM PAD IS EMPTY".into(),
+            "gone" | "bad_track" | "bad_scene" | "bad_device" | "bad_param" | "bad_chain" => "IT IS NOT THERE ANY MORE".into(),
             code => format!("LIVE SAYS NO: {}", code.replace('_', " ")),
         };
         self.say(&line);

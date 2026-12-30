@@ -1,3 +1,4 @@
+mod read;
 mod samples;
 
 use super::notes::{Area, Roll};
@@ -312,4 +313,17 @@ fn save(file: &str, c: &Canvas) {
     e.set_color(png::ColorType::Rgba);
     let bytes: Vec<u8> = c.pixels().iter().flat_map(|p| [p.r, p.g, p.b, p.a]).collect();
     e.write_header().unwrap().write_image_data(&bytes).unwrap();
+}
+
+#[test]
+fn only_a_device_that_follows_the_push_3_says_so() {
+    let words = |locked: bool| {
+        let mut v = device(8, "Cutoff");
+        let Body::Device(d) = &mut v.body else { unreachable!() };
+        d.locked = locked;
+        let c = draw(&v);
+        (360..480).flat_map(|x| (22..36).map(move |y| (x, y))).filter(|(x, y)| c.get(*x, *y) != GROUND).count()
+    };
+    assert_eq!(words(true), 0); // the normal case
+    assert!(words(false) > 0);
 }
