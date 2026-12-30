@@ -97,6 +97,12 @@ fn it_says_what_is_what() {
         b.on(Msg::Stage(stage));
         assert_eq!(about(&b), format!("{start}   {words}"));
     }
+    // then the supply is not the reason
+    b.on(Msg::Power(Power::Own));
+    for (stage, words) in [(Stage::Low, "LOW"), (Stage::Dark, "LIGHTS OFF"), (Stage::Bare, "NO PICTURE")] {
+        b.on(Msg::Stage(stage));
+        assert_eq!(about(&b), format!("{start}   {words}: CHECK THE USB CABLE"));
+    }
 }
 
 /// The first question for the own track 1.
