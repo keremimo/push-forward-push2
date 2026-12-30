@@ -2,6 +2,7 @@
 
 mod clip_page;
 mod clips;
+mod convert;
 mod device;
 mod edit;
 mod mix;

@@ -111,7 +111,7 @@ pub struct Ctx {
     /// Topics out of [`WANTED`] that are on.
     wanted: Vec<&'static str>,
     said: Option<(String, Duration)>,
-    clips: Clips,
+    pub(crate) clips: Clips,
     transpose: Slide,
     velocity: Slide,
     /// The page of this button shall open.

@@ -67,10 +67,12 @@ struct Made {
 }
 
 #[derive(Default)]
-pub(super) struct Clips {
+pub(crate) struct Clips {
     /// We record into the picked slot, and this clip played on the track before.
     before: Option<Option<u64>>,
     made: Option<Made>,
+    /// Automate is held, and Delete with it is not for the whole clip.
+    pub not_all: bool,
 }
 
 impl Ctx {
@@ -180,7 +182,7 @@ impl Ctx {
 
     /// Out of [`LENGTHS`].
     pub fn length(&self) -> usize {
-        self.kept.number("length").checked_sub(1).filter(|n| *n < LENGTHS.len()).unwrap_or(LENGTH)
+        self.kept.number("fixed_length").checked_sub(1).filter(|n| *n < LENGTHS.len()).unwrap_or(LENGTH)
     }
 
     /// 0: until Record is pressed again.
@@ -192,24 +194,24 @@ impl Ctx {
 
     pub fn fix(&mut self, on: bool, length: usize) {
         self.kept.set("fixed", if on { json!(1) } else { Value::Null });
-        self.kept.set("length", if length == LENGTH { Value::Null } else { json!(length + 1) });
+        self.kept.set("fixed_length", if length == LENGTH { Value::Null } else { json!(length + 1) });
         let name = if on { LENGTHS[length].0 } else { "OFF" };
         self.say(&format!("FIXED LENGTH: {name}"));
     }
 
     /// Live's number of the grid, 1 to 8.
     pub fn grid(&self) -> usize {
-        Some(self.kept.number("grid")).filter(|n| (1..=GRIDS.len()).contains(n)).unwrap_or(GRID)
+        Some(self.kept.number("quantize_grid")).filter(|n| (1..=GRIDS.len()).contains(n)).unwrap_or(GRID)
     }
 
     /// 1 to 10 tenths.
     pub fn amount(&self) -> usize {
-        Some(self.kept.number("amount")).filter(|n| (1..=10).contains(n)).unwrap_or(10)
+        Some(self.kept.number("quantize_amount")).filter(|n| (1..=10).contains(n)).unwrap_or(10)
     }
 
     pub fn keep_grid(&mut self, grid: usize, amount: usize) {
-        self.kept.set("grid", if grid == GRID { Value::Null } else { json!(grid) });
-        self.kept.set("amount", if amount == 10 { Value::Null } else { json!(amount) });
+        self.kept.set("quantize_grid", if grid == GRID { Value::Null } else { json!(grid) });
+        self.kept.set("quantize_amount", if amount == 10 { Value::Null } else { json!(amount) });
     }
 
     /// Stops the own track and picks its next empty slot.
@@ -283,15 +285,17 @@ impl Ctx {
         self.edit(Edit::RestoreAutomation, "transport", "restore_automation", json!({}));
     }
 
-    /// Live makes a new track. `cmd` with `more` asks for it, `what` is in it.
-    pub fn make(&mut self, what: &'static str, ns: &str, cmd: &str, more: Value) {
+    /// Live makes a new track. `cmd` with `more` asks for it, `what` is in it. False: it still makes the last one.
+    pub fn make(&mut self, what: &'static str, ns: &str, cmd: &str, more: Value) -> bool {
         if self.clips.made.is_some() {
-            return self.say("LIVE STILL MAKES THE LAST ONE");
+            self.say("LIVE STILL MAKES THE LAST ONE");
+            return false;
         }
         let tracks = self.set.tracks.tracks.iter().map(|t| t.id).collect();
         self.clips.made = Some(Made { tracks, until: self.now + MAKES });
         self.say(&format!("LIVE MAKES A TRACK: {what}"));
         self.edit(Edit::Make(what), ns, cmd, more);
+        true
     }
 
     /// The slices of this Simpler become the pads of a drum rack in its place.

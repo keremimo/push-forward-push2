@@ -48,7 +48,7 @@ fn unused() {
         .chain(others);
     let names: Vec<_> = all.filter(|i| !used(*i)).map(|i| format!("{i:?}")).collect();
     let want = "\
-        Press(Master) Press(Setup) Press(Layout) Press(Convert) Press(AddDevice) Press(AddTrack) Press(Repeat) \
+        Press(Master) Press(Setup) Press(Layout) Press(AddDevice) Press(AddTrack) Press(Repeat) \
         Press(Accent) Press(Scale) Press(User) Press(Browse) \
         Turn(Swing, 1) Touch(Swing, true) StripTouch(true) \
         Pedal(1, 127)";

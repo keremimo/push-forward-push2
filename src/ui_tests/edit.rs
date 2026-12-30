@@ -198,7 +198,9 @@ fn without_a_clip_nothing_is_changed() {
         b.wait(4000);
     }
     b.press(Button::Delete);
-    assert_eq!(b.press(Button::Automate), NONE);
+    b.press(Button::Automate);
+    assert_eq!(b.release(Button::Automate), NONE);
+    assert_eq!(b.said(), "NO CLIP: HOLD SELECT AND TAP ONE");
     // an empty slot is picked, another clip plays: that one is not meant
     let mut b = Bench::clip();
     b.press(Button::Select);
@@ -246,12 +248,38 @@ fn automation() {
     assert_eq!(b.press(Button::Automate), [t("set", json!({"automation": false}))]);
     b.press(Button::Shift);
     assert_eq!(b.press(Button::Automate), [t("restore_automation", json!({}))]);
+    b.release(Button::Automate);
     b.release(Button::Shift);
     b.press(Button::Delete);
-    let sent = b.press_all(Button::Automate);
+    assert_eq!(b.press(Button::Automate), NONE); // a knob can follow: then only its automation is meant
+    b.wait(600);
+    let sent = b.press_all(Input::Release(Button::Automate));
     assert_eq!(sent[0].1, clip("clear_automation", json!({"clip_id": 1001})));
     b.answer(sent[0].0, Value::Null);
     assert_eq!(b.said(), "AUTOMATION OF THE CLIP DELETED");
+}
+
+#[test]
+fn delete_and_automate_with_a_knob_leaves_the_rest_of_the_clip() {
+    let clears = |b: &mut Bench| b.release(Button::Automate).iter().any(|v| v["cmd"] == "clear_automation");
+    for knob in [Input::Touch(Enc::N(1), true), Input::Turn(Enc::N(1), 1)] {
+        let mut b = Bench::clip();
+        b.press(Button::Delete);
+        b.press(Button::Automate);
+        b.press(knob);
+        b.press(Input::Touch(Enc::N(1), false));
+        assert!(!clears(&mut b), "{knob:?}");
+        b.press(Button::Automate); // once more, without one
+        assert!(clears(&mut b));
+    }
+    // Delete came after, or went before: nobody asked for that
+    let mut b = Bench::clip();
+    b.press(Button::Automate);
+    b.press(Button::Delete);
+    assert!(!clears(&mut b));
+    b.press(Button::Automate);
+    b.release(Button::Delete);
+    assert!(!clears(&mut b));
 }
 
 #[test]

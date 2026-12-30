@@ -85,7 +85,7 @@ impl Session {
                 ctx.show_own_track();
                 ctx.pick_slot(id);
             }
-        } else {
+        } else if !ctx.held.with(Button::Quantize) {
             ctx.ask("session", "fire_scene", json!({"scene": track_ref(id)}));
         }
     }

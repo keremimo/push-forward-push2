@@ -150,6 +150,7 @@ fn quantize_and_a_clip() {
     let q = line("clip", "quantize", json!({"clip_id": 1001, "grid": 5, "amount": 1.0}));
     assert_eq!(with(&mut b, Button::Quantize, pad(1, 0)), [q]);
     assert_eq!(with(&mut b, Button::Quantize, pad(5, 5)), NONE);
+    assert_eq!(with(&mut b, Button::Quantize, Button::Scene(0)), NONE); // starts nothing
     b.press(Button::Quantize);
     let id = Bench::asked(&b.press_all(pad(1, 0)), "quantize")[0];
     b.live(error(id, "wrong_clip_kind"));

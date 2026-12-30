@@ -63,6 +63,20 @@ fn the_page_asks_for_the_notes_of_the_whole_clip() {
     assert!(view(&b).roll.as_ref().unwrap().notes.is_empty());
 }
 
+/// Nobody knows how long it will be, and Live must not be asked again with each beat.
+#[test]
+fn a_clip_that_is_recorded_grows_by_four_bars() {
+    let mut b = page(true);
+    let mut c = own_clip(true);
+    (c["recording"], c["loop_end"], c["end"]) = (true.into(), json!(1e9), json!(1e9));
+    b.topic("own.clip", c);
+    for (pos, to) in [(0.0, 16.0), (15.9, 16.0), (16.0, 32.0)] {
+        b.topic("own.play", json!({"playing": true, "beat": 4.0, "tempo": 120.0, "pos": pos}));
+        b.wait(25);
+        assert_eq!((b.own["notes"]["to"].clone(), view(&b).roll.as_ref().unwrap().to), (json!(to), to));
+    }
+}
+
 #[test]
 fn values_as_bars_and_beats() {
     let mut b = page(true);
@@ -255,7 +269,7 @@ fn quantize_held_opens_its_page() {
     let q = line("clip", "quantize", json!({"clip_id": 1001, "grid": 4, "amount": 0.9}));
     assert_eq!(b.release(Button::Quantize), [q]);
     let saved = b.saved.last().unwrap().clone();
-    assert_eq!((&saved["grid"], &saved["amount"]), (&json!(4), &json!(9)));
+    assert_eq!((&saved["quantize_grid"], &saved["quantize_amount"]), (&json!(4), &json!(9)));
 }
 
 #[test]

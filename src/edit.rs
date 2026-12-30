@@ -14,14 +14,23 @@ const PAGE: Duration = Duration::from_millis(500);
 
 /// Before the page: a held button takes those at the screen.
 pub fn first(ctx: &mut Ctx, i: Input) -> bool {
-    let Input::Press(Button::Lower(n)) = i else {
-        return false;
-    };
-    let ours = ctx.held.with(Button::FixedLength);
-    if ours {
-        ctx.fix(true, n.into());
+    match i {
+        Input::Press(Button::Lower(n)) if ctx.held.with(Button::FixedLength) => {
+            ctx.fix(true, n.into());
+            return true;
+        }
+        // Delete and Automate: a knob that follows is meant alone. So the whole clip has to wait for the release
+        Input::Touch(_, true) | Input::Turn(..) | Input::Press(Button::Delete) if ctx.held.is(Button::Automate) => {
+            ctx.clips.not_all = true;
+        }
+        Input::Release(Button::Automate) => {
+            if !std::mem::take(&mut ctx.clips.not_all) && ctx.held.with(Button::Delete) {
+                ctx.clear_automation();
+            }
+        }
+        _ => {}
     }
-    ours
+    false
 }
 
 /// After page and pads: what is left for the own clip.
@@ -31,7 +40,7 @@ pub fn input(ctx: &mut Ctx, i: Input) -> bool {
         Input::Press(Button::DoubleLoop) => ctx.double_loop(),
         Input::Press(Button::Automate) => {
             if ctx.held.with(Button::Delete) {
-                ctx.clear_automation();
+                // see `first`
             } else if ctx.held.is(Button::Shift) {
                 ctx.restore_automation();
             } else {

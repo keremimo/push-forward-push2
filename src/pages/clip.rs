@@ -83,14 +83,23 @@ fn clip(ctx: &Ctx) -> Option<&OwnClip> {
     ctx.set.clip.get().filter(|c| Some(c.id) == ctx.clip_id())
 }
 
-/// All of it that can play, as Live has it: from, to.
-fn whole(c: &OwnClip) -> (f64, f64) {
+/// Beats of a bar.
+fn bar(c: &OwnClip) -> f64 {
+    4. * f64::from(c.signature.0) / f64::from(c.signature.1)
+}
+
+/// All of it that can play, as Live has it: from, to. One that is recorded has no end yet: as many times 4 bars as it needs.
+fn whole(ctx: &Ctx, c: &OwnClip) -> (f64, f64) {
     let from = c.start.min(c.loop_start);
+    if c.recording && !c.overdub {
+        let (bars, at) = (4. * bar(c), ctx.set.play.pos.unwrap_or(from));
+        return (from, from + bars * (((at - from) / bars).floor().max(0.) + 1.));
+    }
     (from, c.end.max(c.loop_end).max(from + 0.25))
 }
 
 fn roll(ctx: &Ctx, c: &OwnClip) -> Roll {
-    let (from, to) = whole(c);
+    let (from, to) = whole(ctx, c);
     let v = |f| ctx.newest_of_clip(c.id, f);
     let looped = (v(Field::Looping) > 0.5).then(|| (v(Field::LoopStart), v(Field::LoopStart) + v(Field::LoopLength)));
     Roll {
@@ -100,7 +109,7 @@ fn roll(ctx: &Ctx, c: &OwnClip) -> Roll {
         color: c.color,
         looped,
         at: ctx.set.play.pos,
-        bar: 4. * f64::from(c.signature.0) / f64::from(c.signature.1),
+        bar: bar(c),
         ..Roll::default()
     }
 }
@@ -142,7 +151,7 @@ impl Page for ClipPage {
     }
 
     fn tick(&mut self, ctx: &mut Ctx) {
-        let part = clip(ctx).filter(|c| c.midi).map(whole);
+        let part = clip(ctx).filter(|c| c.midi).map(|c| whole(ctx, c));
         ctx.look_at_notes(part);
     }
 

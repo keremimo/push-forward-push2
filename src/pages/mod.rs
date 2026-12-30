@@ -3,6 +3,7 @@
 
 pub mod choices;
 pub mod clip;
+pub mod convert;
 pub mod device;
 pub mod mix;
 pub mod quantize;
@@ -58,6 +59,7 @@ pub fn all(ctx: &mut Ctx) -> Vec<Box<dyn Page>> {
         Box::new(device::DevicePage::default()),
         Box::new(clip::ClipPage::default()),
         Box::new(quantize::Quantize::default()),
+        Box::new(convert::Convert::default()),
     ]
 }
 
