@@ -38,7 +38,7 @@ impl Page for Probe {
     fn input(&mut self, ctx: &mut Ctx, i: Input) -> bool {
         self.heard.borrow_mut().push(i);
         if i == Input::Press(Button::Clip) {
-            ctx.held.with(Button::Quantize);
+            return ctx.held.with(Button::Quantize);
         }
         self.takes.contains(&i)
     }

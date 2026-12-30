@@ -1,5 +1,6 @@
 //! `Ui` with a made-up Live. Each track, scene, clip, device and parameter of it has a number, as in the real one.
 
+mod clip_page;
 mod clips;
 mod device;
 mod edit;

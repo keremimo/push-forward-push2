@@ -82,8 +82,7 @@ impl Ctx {
     fn clip_to_edit(&mut self) -> Option<u64> {
         let id = self.clip_id();
         if id.is_none() {
-            let slot = matches!(self.own.clip, Pick::Slot(_));
-            self.say(if slot { "THIS SLOT IS EMPTY" } else { "NO CLIP: HOLD SELECT AND TAP ONE" });
+            self.say(if self.slot_picked() { "THIS SLOT IS EMPTY" } else { "NO CLIP: HOLD SELECT AND TAP ONE" });
         }
         id
     }
@@ -91,6 +90,11 @@ impl Ctx {
     /// Something is picked. Else the own clip is the one that plays.
     pub fn clip_picked(&self) -> bool {
         self.own.clip != Pick::Follow
+    }
+
+    /// It is an empty slot of the own track.
+    pub fn slot_picked(&self) -> bool {
+        matches!(self.own.clip, Pick::Slot(_))
     }
 
     /// The slot of the own track in this scene. If it has a clip, that one is picked.

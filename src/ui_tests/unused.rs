@@ -50,7 +50,7 @@ fn unused() {
     let want = "\
         Press(Master) Press(Setup) Press(Layout) Press(Convert) Press(AddDevice) Press(AddTrack) Press(Repeat) \
         Press(Accent) Press(Scale) Press(User) Press(Browse) \
-        Press(Clip) Turn(Swing, 1) Touch(Swing, true) StripTouch(true) \
+        Turn(Swing, 1) Touch(Swing, true) StripTouch(true) \
         Pedal(1, 127)";
     assert_eq!(names.join(" "), want);
 }

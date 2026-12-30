@@ -2,8 +2,10 @@
 //! `view::Body` and one in `paint`. See BUILDING.md.
 
 pub mod choices;
+pub mod clip;
 pub mod device;
 pub mod mix;
+pub mod quantize;
 pub mod row;
 
 use crate::ctx::{Ctx, EIGHT, News, Switch, What};
@@ -51,7 +53,12 @@ pub trait Page {
 
 /// The first one is there at the first start.
 pub fn all(ctx: &mut Ctx) -> Vec<Box<dyn Page>> {
-    vec![Box::new(mix::Mix::new(ctx)), Box::new(device::DevicePage::default())]
+    vec![
+        Box::new(mix::Mix::new(ctx)),
+        Box::new(device::DevicePage::default()),
+        Box::new(clip::ClipPage::default()),
+        Box::new(quantize::Quantize::default()),
+    ]
 }
 
 /// A button below the screen, on a page that shows the tracks there: mute and solo while their button is held, else it

@@ -1,11 +1,13 @@
 //! What we know of Live, and what of it is ours. Pages and pads get this, and never each other.
 
+mod clip_values;
 mod clips;
 mod held;
 mod kept;
 mod own;
 mod values;
 
+pub use clip_values::{COUNT_IN, Field, RECORD_GRIDS};
 pub use clips::{BLOCK, GRIDS, LENGTHS};
 pub use held::{Held, Pad};
 pub use kept::Kept;
@@ -16,6 +18,7 @@ use crate::clock::Clock;
 use crate::keys::Button;
 use crate::model::{self, Device, Notes, OwnClip, OwnTrack, PlayPos, Scale, Tracks, Transport, Window};
 use crate::turn::Turns;
+use clip_values::Slide;
 use clips::{Clips, Edit};
 use own::Own;
 use push_app::LiveMsg;
@@ -64,6 +67,7 @@ enum Ask {
     /// The input of this track.
     Take(u64),
     Edit(Edit),
+    Slide(Field),
 }
 
 /// The own track gets our port as its input while the pads play it.
@@ -108,6 +112,8 @@ pub struct Ctx {
     wanted: Vec<&'static str>,
     said: Option<(String, Duration)>,
     clips: Clips,
+    transpose: Slide,
+    velocity: Slide,
     /// The page of this button shall open.
     pub open: Option<Button>,
 }
@@ -133,6 +139,8 @@ impl Ctx {
             wanted: vec![],
             said: None,
             clips: Clips::default(),
+            transpose: Slide::default(),
+            velocity: Slide::default(),
             open: None,
         }
     }
@@ -169,6 +177,7 @@ impl Ctx {
             "bad_routing" => "LIVE DOES NOT SEE THE PADS YET".into(),
             "param_disabled" => "LIVE HAS LOCKED THIS VALUE".into(),
             "no_clip" => "NO CLIP".into(),
+            "refused" => "LIVE DOES NOT TAKE THIS VALUE".into(),
             "bad_track" | "bad_scene" | "bad_device" | "bad_param" | "bad_chain" => "IT IS NOT THERE ANY MORE".into(),
             code => format!("LIVE SAYS NO: {}", code.replace('_', " ")),
         };
@@ -219,6 +228,7 @@ impl Ctx {
         self.own.sent.clear();
         self.wanted.clear();
         self.clips = Clips::default();
+        (self.transpose, self.velocity) = Default::default();
     }
 
     /// Live went or came: another Set can be open.
@@ -284,6 +294,14 @@ impl Ctx {
         match (ask, data) {
             (Ask::Take(track), data) => self.taken(track, data.err()),
             (Ask::Edit(e), data) => self.edited(e, data),
+            (Ask::Slide(f), data) => self.slid(f, data.err()),
+            (Ask::Turn(what @ (What::Clip(..) | What::RecordQuantize | What::CountIn), _), Err(no)) => {
+                self.turns.retain(|w| w != what); // back to what Live has
+                match (what, no.code.as_str()) {
+                    (What::CountIn, "refused") => self.say("SET THE COUNT-IN ON THE PUSH 3"),
+                    _ => self.say_no(&no),
+                }
+            }
             (Ask::Own, Ok(_)) | (Ask::Switch(..), Ok(_)) => {}
             (Ask::Turn(what, v), Ok(answer)) => self.took(what, v, &answer),
             (Ask::Own, Err(no)) => crate::log(format_args!("own.set: {}", no.code)),
@@ -353,6 +371,7 @@ impl Ctx {
             self.script.topics(&all);
             if on {
                 self.send_turns();
+                self.send_slides();
             }
             self.send_take(plays.filter(|_| on));
         }
