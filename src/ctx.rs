@@ -2,6 +2,7 @@
 
 mod clip_values;
 mod clips;
+mod going;
 mod held;
 mod kept;
 mod master;
@@ -17,6 +18,7 @@ mod wipe;
 
 pub use clip_values::{Field, RECORD_GRIDS, beats as beats_text};
 pub use clips::{BLOCK, GRIDS, LENGTHS};
+pub use going::Going;
 pub use held::{Held, Pad, Sound};
 pub use kept::Kept;
 pub use own::{Told, track_ref};
@@ -151,6 +153,7 @@ pub struct Ctx {
     /// For `Page::open`: the page was on the screen already.
     pub again: bool,
     left: bool,
+    watch: Option<going::Watch>,
     pub(crate) clips: Clips,
     pub steps: Steps,
     edits: notes::NoteEdits,
@@ -194,6 +197,7 @@ impl Ctx {
             drum_pad_ours: false,
             again: false,
             left: false,
+            watch: None,
             clips: Clips::default(),
             steps,
             edits: notes::NoteEdits::default(),
@@ -293,6 +297,7 @@ impl Ctx {
             self.away();
         }
         self.look_for_made();
+        self.look_for_gone();
     }
 
     /// The Push 2 is gone. What is ours stays, for a loose cable.
@@ -437,7 +442,8 @@ impl Ctx {
     /// All that goes to Live now. `on`: a Push 2 is there. `topics`: what page and pads need, out of [`WANTED`].
     pub(crate) fn send(&mut self, on: bool, topics: &[&'static str], plays: Option<u64>) -> Vec<ToLive> {
         debug_assert!(topics.iter().all(|t| WANTED.contains(t)), "{topics:?}");
-        let on_now = |t: &&'static str| on && topics.contains(t);
+        let device = self.needs_device();
+        let on_now = |t: &&'static str| on && (topics.contains(t) || device && **t == *"own.device");
         if self.state() == State::Ready {
             for t in WANTED.iter().filter(|t| !on_now(t) && self.wanted.contains(t)) {
                 match *t {

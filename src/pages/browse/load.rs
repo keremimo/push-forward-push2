@@ -2,7 +2,7 @@
 
 use super::place::{self, Kind, Mine, New, Place};
 use super::{Browse, PlaceView, Tone, Way, shown};
-use crate::ctx::{Answer, Ctx, track_ref};
+use crate::ctx::{Answer, Ctx, Going, track_ref};
 use crate::model;
 use crate::pages::browse::lists::Question;
 use push_app::script::{Refused, State};
@@ -33,6 +33,8 @@ pub struct Load {
     kind: Option<Kind>,
     /// In place of this device.
     old: Option<String>,
+    /// This one can go away for it.
+    may_go: Option<Going>,
 }
 
 #[derive(Clone, Copy)]
@@ -81,6 +83,10 @@ impl Browse {
         place::place(ctx, self.way, self.other, self.mine, self.new_one()?)
     }
 
+    fn may_go(&self, ctx: &Ctx) -> Option<Going> {
+        place::may_go(ctx, self.way, self.other, self.new_one()?)
+    }
+
     pub(super) fn can_load(&self, ctx: &Ctx) -> bool {
         !self.busy() && self.lists.line().is_some_and(|l| l.loadable) && self.refusal(ctx).is_none()
     }
@@ -106,7 +112,10 @@ impl Browse {
         if !line.loadable {
             return PlaceView::default();
         }
-        self.place(ctx).map_or(PlaceView { text: "...".into(), tone: Tone::No }, |p| p.view())
+        let Some(place) = self.place(ctx) else {
+            return PlaceView { text: "...".into(), tone: Tone::No };
+        };
+        self.may_go(ctx).map_or(place.view(), |old| PlaceView { text: format!("MAY REPLACE {}", old.name), tone: Tone::Care })
     }
 
     /// `stay`: goes on to the next line, for trying sounds.
@@ -131,7 +140,8 @@ impl Browse {
         let mut more = place.json();
         (more["item"], more["track"]) = (line.item.into(), track_ref(track).into());
         let old = if let Place::Replace(_, name) = place { Some(name) } else { None };
-        let load = Load { wish, track, item: line.item, name: line.name.clone(), kind: self.kind(), old };
+        let load =
+            Load { wish, track, item: line.item, name: line.name.clone(), kind: self.kind(), old, may_go: self.may_go(ctx) };
         self.quiet(ctx);
         self.asks.push((ctx.ask("browser", "load_on", more), Ask::Load(load)));
     }
@@ -153,6 +163,7 @@ impl Browse {
             Some(old) if device.is_none() => format!("LOADED {name}, {old} STAYS"), // a plugin that comes later
             _ => format!("LOADED {name}"),
         });
+        ctx.watch(l.may_go.clone().filter(|_| track == l.track), device);
         if ctx.track_id() == Some(l.track) {
             if track != l.track {
                 ctx.pick_track(track);

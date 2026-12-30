@@ -1,8 +1,8 @@
 //! What a line of the browser is, and where on the own track it goes.
 
 use super::{PlaceView, Tone, Way};
-use crate::ctx::{Ctx, Told};
-use crate::model::{Line, note_name};
+use crate::ctx::{Ctx, Going, Told};
+use crate::model::{Line, OnTrack, note_name};
 use serde_json::{Value, json};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -117,6 +117,29 @@ fn pad(ctx: &Ctx, way: Way, other: bool, new: New) -> Option<u8> {
     (way == Way::Browse && !other && !new.kit).then_some(picked.1)
 }
 
+/// The instrument in the chain where it goes, and Live's number of that chain. None: it is on the track itself.
+fn instrument(ctx: &Ctx, new: New) -> Option<(&OnTrack, Option<u64>)> {
+    let device = match &ctx.set.device {
+        Told::Waiting => return None,
+        told => told.get().filter(|d| !d.path.is_empty()),
+    };
+    // a kit goes on the track, also from the sound of a pad
+    let device = device.filter(|_| !(new.kit && rack(ctx).is_some()));
+    let beside = device.map_or(&ctx.track()?.devices, |d| &d.siblings);
+    let old = beside.iter().find(|x| there(x.kind) == Some(Kind::Instrument))?;
+    Some((old, device.and_then(|d| d.parent).map(|p| p.1)))
+}
+
+/// Nobody knows what the new one is. If it is an instrument, Live takes this one away for it.
+pub fn may_go(ctx: &Ctx, way: Way, other: bool, new: New) -> Option<Going> {
+    let track = ctx.track().filter(|t| t.kind == "midi" && new.kind.is_none())?;
+    if pad(ctx, way, other, new).is_some() {
+        return None;
+    }
+    let (old, chain) = instrument(ctx, new)?;
+    Some(Going { id: old.id, name: old.name.clone(), track: track.id, chain })
+}
+
 /// Why it is not loaded: a whole rack would go away for one sound. Live has one instrument in a chain, and takes the old
 /// one away for the new one, whatever effect is picked and wherever we want it.
 pub fn keeps(ctx: &Ctx, way: Way, other: bool, new: New) -> Option<&'static str> {
@@ -124,11 +147,7 @@ pub fn keeps(ctx: &Ctx, way: Way, other: bool, new: New) -> Option<&'static str>
     if new.kit || !matches!(new.kind, Some(Kind::Instrument | Kind::Sample)) || pad(ctx, way, other, new).is_some() {
         return None;
     }
-    let beside = match &ctx.set.device {
-        Told::Waiting => return None,
-        told => told.get().filter(|d| !d.path.is_empty()).map_or(&track.devices, |d| &d.siblings),
-    };
-    let old = beside.iter().find(|x| there(x.kind) == Some(Kind::Instrument))?;
+    let old = instrument(ctx, new)?.0;
     if old.drums || track.drum_rack == Some(old.id) {
         let helps = way == Way::Browse && !other && rack(ctx) == Some(old.id);
         return Some(if helps { "HIT A PAD FIRST" } else { "ONLY A KIT REPLACES A DRUM RACK" });
