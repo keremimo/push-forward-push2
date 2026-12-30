@@ -9,7 +9,7 @@ use crate::lights::{BLUE, GREEN, Lamp, Lamps, Lights, RED, WHITE, YELLOW};
 use crate::pads::{self, Pads, steps};
 use crate::pages::{self, Page};
 use crate::player::Part;
-use crate::power::{Power, Setup};
+use crate::power::{Power, Setup, Stage};
 use crate::view::{Body, View};
 use crate::ways::Table;
 use push_app::LiveMsg;
@@ -29,8 +29,8 @@ pub enum Msg {
     Live(LiveMsg),
     /// The Push 2 said where its power comes from.
     Power(Power),
-    /// Its lights are off, because they took too much power.
-    Dark(bool),
+    /// How much it may show, after it fell off USB.
+    Stage(Stage),
     /// Each 25 ms, only while a Push 2 is there.
     Tick,
 }
@@ -63,7 +63,6 @@ pub struct Ui {
     pad: usize,
     /// And since when.
     power: Option<(Power, Duration)>,
-    dark: bool,
     /// All controls go to Live's own MIDI mapping, but for the User button.
     user: bool,
     /// A finger is on this one.
@@ -101,7 +100,6 @@ impl Ui {
             mode,
             pad: 0,
             power: None,
-            dark: false,
             user: false,
             finger: None,
             wiped: vec![],
@@ -133,7 +131,7 @@ impl Ui {
                     self.ctx.power = Some(p);
                 }
             }
-            Msg::Dark(on) => self.dark = on,
+            Msg::Stage(s) => self.ctx.stage = s,
             Msg::Input(i) if self.plugged => self.input(i),
             Msg::Input(_) => {}
             Msg::Live(m) => self.hear(m),
@@ -387,7 +385,9 @@ impl Ui {
             tempo: ctx.shown(What::Tempo, ctx.set.transport.tempo),
             scene: ctx.place().1,
             note: match self.power {
-                _ if self.dark => Some("LIGHTS OFF: PLUG IN ITS POWER SUPPLY"),
+                // it can stay for hours: what just happened goes first
+                _ if ctx.stage >= Stage::Dark => Some("LIGHTS OFF: PLUG IN ITS POWER SUPPLY").filter(|_| ctx.said().is_none()),
+                Some((Power::Usb, at)) if ctx.now < at + NOTE && ctx.stage == Stage::Low => Some("LOW: USB POWER ONLY"),
                 Some((Power::Usb, at)) if ctx.now < at + NOTE => Some("DIM: USB POWER ONLY"),
                 _ => None,
             },

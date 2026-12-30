@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::pages::setup::SetupView;
-use crate::power::Level;
+use crate::power::{Level, Stage};
 
 fn page(b: &Bench) -> &SetupView {
     match &b.view.as_ref().unwrap().body {
@@ -90,6 +90,13 @@ fn it_says_what_is_what() {
     assert_eq!(about(&b), format!("{start}   POWER: USB ONLY, SO THE LIGHTS ARE DIM"));
     b.on(Msg::Power(Power::Own));
     assert_eq!(about(&b), format!("{start}   POWER: ITS OWN SUPPLY"));
+    b.on(Msg::Power(Power::Usb));
+    for (stage, words) in
+        [(Stage::Low, "LOW: USB POWER"), (Stage::Dark, "LIGHTS OFF: USB POWER"), (Stage::Bare, "NO PICTURE: USB POWER")]
+    {
+        b.on(Msg::Stage(stage));
+        assert_eq!(about(&b), format!("{start}   {words}"));
+    }
 }
 
 /// The first question for the own track 1.

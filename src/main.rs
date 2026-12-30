@@ -13,7 +13,7 @@ use push_draw::{Canvas, FRAME_H, FRAME_W};
 use push2::ctx::PADS;
 use push2::player;
 use push2::plug::Plug;
-use push2::power::{Power, Setup};
+use push2::power::{Power, Setup, Stage};
 use push2::ui::Ui;
 use push2::ways::{Hands, Pressure, Strip};
 use serde_json::Value;
@@ -111,7 +111,8 @@ fn main() {
         view: None,
         power: Power::Usb,
         asked: Instant::now(),
-        dark: false,
+        stage: Stage::default(),
+        wrong: String::new(),
         setup: Setup::default(),
         canvas: Canvas::new(FRAME_W, FRAME_H),
         start,

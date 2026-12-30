@@ -19,6 +19,22 @@ pub enum Level {
     Full,
 }
 
+/// How much it may show, from all to nothing. Further down after each drop, see `plug`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Stage {
+    /// What power and Setup allow.
+    #[default]
+    All,
+    /// The least that can still be seen.
+    Low,
+    /// The lights are off.
+    Dark,
+    /// The picture too.
+    Bare,
+    /// Hands off: nothing goes to it.
+    Off,
+}
+
 /// What the Push 2 itself is set to. It forgets it when it goes off.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Setup {
@@ -58,13 +74,21 @@ pub fn modes(pressure: Pressure, strip: Strip) -> [Vec<u8>; 2] {
     [message(0x1E, &[poly]), message(0x17, &[strip])]
 }
 
+/// Lights and screen in the stage `Low`.
+const LOW: (u8, u8) = (2, 8);
+
 /// Brightness of all lights (0 to 127) and of the screen (0 to 255). `Full` is the most that the power allows.
-pub fn limits(p: Power, lights: Level, screen: Level) -> [Vec<u8>; 2] {
+/// A lower stage than `All`: only what that needs.
+pub fn limits(p: Power, stage: Stage, lights: Level, screen: Level) -> [Vec<u8>; 2] {
     let (lamps, screens): ([u8; 3], [u8; 3]) = match p {
         Power::Own => ([32, 72, 127], [80, 160, 255]),
         Power::Usb => ([2, 3, 4], [35, 65, 100]),
     };
-    let (lights, screen) = (lamps[lights as usize], screens[screen as usize]);
+    let (lights, screen) = match stage {
+        Stage::All => (lamps[lights as usize], screens[screen as usize]),
+        Stage::Low | Stage::Dark => (LOW.0.min(lamps[0]), LOW.1),
+        Stage::Bare | Stage::Off => (0, 0),
+    };
     [message(0x06, &[lights]), message(0x08, &[screen & 0x7F, screen >> 7])]
 }
 
@@ -99,7 +123,7 @@ mod tests {
 
     #[test]
     fn limits_for_lights_and_screen() {
-        let limits = |p| limits(p, Level::Full, Level::Full);
+        let limits = |p| limits(p, Stage::All, Level::Full, Level::Full);
         assert_eq!(limits(Power::Own), [hex("f000211d0101067ff7"), hex("f000211d0101087f01f7")]);
         assert_eq!(limits(Power::Usb), [hex("f000211d01010604f7"), hex("f000211d0101086400f7")]);
     }
@@ -107,12 +131,19 @@ mod tests {
     /// More makes the Push 2 fall off USB.
     #[test]
     fn no_level_is_over_what_the_power_allows() {
-        let values = |p, l| limits(p, l, l).map(|m| m[7..m.len() - 1].iter().rev().fold(0, |n, b| n << 7 | u32::from(*b)));
+        let of = |m: Vec<u8>| m[7..m.len() - 1].iter().rev().fold(0, |n, b| n << 7 | u32::from(*b));
+        let values = |p, l| limits(p, Stage::All, l, l).map(of);
         let all = |p| [Level::Low, Level::Medium, Level::Full].map(|l| values(p, l));
         for (p, most) in [(Power::Usb, [4, 100]), (Power::Own, [127, 255])] {
             let [low, medium, full] = all(p);
             assert_eq!(full, most);
             assert!((0..2).all(|i| 0 < low[i] && low[i] < medium[i] && medium[i] < full[i]), "{p:?}");
+            for l in [Level::Low, Level::Full] {
+                let at = |stage| limits(p, stage, l, l).map(of);
+                let less = at(Stage::Low);
+                assert!(0 < less[0] && less[0] <= low[0] && 0 < less[1] && less[1] < low[1], "{p:?}");
+                assert_eq!((at(Stage::Dark), at(Stage::Bare)), (less, [0, 0]));
+            }
         }
     }
 

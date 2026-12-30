@@ -1,15 +1,19 @@
-//! Is a Push 2 there, and its screen.
+//! Is a Push 2 there, its screen, and how much it may show. On USB power alone it can fall off USB: it goes off and comes
+//! back, again and again if we go on as before. So each further drop takes something away, see [`Stage`].
 
+use crate::keys::{Button, Input};
+use crate::power::{Power, Stage};
 use std::io;
 use std::path::PathBuf;
 use std::time::Duration;
 
-/// Back after so short a time: it fell off USB, nobody pulled it out. Too many lights do that. Its MIDI port and its
-/// screen come back a moment later, and we look only once a second.
+/// Back after so short a time: it fell off USB, nobody pulled it out.
 const DROP: Duration = Duration::from_secs(5);
-/// Two drops in this time: no lights for a while, else it goes on for ever.
-const NEAR: Duration = Duration::from_secs(30);
-const DARK: Duration = Duration::from_secs(60);
+/// Two drops in this time are too many. On a real Push there were six minutes between the first two, and seconds later on.
+/// A stage that ran so long without one held: it stays, and one drop alone counts no more.
+const NEAR: Duration = Duration::from_secs(600);
+/// Hands off for so long, and then one try.
+const PAUSES: [Duration; 3] = [Duration::from_secs(60), Duration::from_secs(300), Duration::from_secs(900)];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Change {
@@ -20,46 +24,81 @@ pub enum Change {
 
 /// `S`: its screen.
 pub struct Plug<S> {
-    /// Its file in /dev, another one after each plug.
+    /// Its file in /dev, another one after each plug. This one is ours.
     there: Option<(PathBuf, S)>,
+    /// What USB showed at the last look, ours or not.
+    seen: Option<PathBuf>,
+    /// Since when USB shows none.
     gone: Option<Duration>,
+    stage: Stage,
     dropped: Option<Duration>,
-    dark: Option<Duration>,
+    drops: u32,
+    /// Hands off until then, and which pause is next.
+    until: Duration,
+    pauses: usize,
+    /// It said where its power comes from, since it is there.
+    answered: bool,
+    /// The log knows that it is there.
+    here: bool,
     /// The last error, so that the log gets it once.
     said: String,
+    #[cfg(test)]
+    lines: Vec<String>,
 }
 
 impl<S> Default for Plug<S> {
     fn default() -> Self {
-        Self { there: None, gone: None, dropped: None, dark: None, said: String::new() }
+        Self {
+            there: None,
+            seen: None,
+            gone: None,
+            stage: Stage::All,
+            dropped: None,
+            drops: 0,
+            until: Duration::ZERO,
+            pauses: 0,
+            answered: false,
+            here: false,
+            said: String::new(),
+            #[cfg(test)]
+            lines: vec![],
+        }
     }
 }
 
 impl<S> Plug<S> {
     /// `device`: what USB shows now. `midi`: its port is there. `claim` takes the screen.
     pub fn look(&mut self, device: Option<PathBuf>, midi: bool, now: Duration, claim: impl FnOnce() -> io::Result<S>) -> Change {
+        self.watch(device.as_ref(), now);
         if let Some((at, _)) = &self.there {
             if device.as_ref() == Some(at) {
                 return Change::None;
             }
-            self.there = None;
-            self.gone = Some(now);
+            (self.there, self.answered) = (None, false);
             return Change::Unplugged;
         }
         let Some(device) = device.filter(|_| midi) else {
             return Change::None;
         };
+        if self.stage == Stage::Off {
+            if now < self.until {
+                return Change::None;
+            }
+            self.dropped = Some(now); // so that the next one counts
+            self.go(Stage::Bare);
+        }
         match claim() {
             Ok(screen) => {
                 self.there = Some((device, screen));
-                self.said.clear();
-                self.plugged(now);
+                if !std::mem::replace(&mut self.here, true) {
+                    self.log("Push 2: here".into());
+                }
                 Change::Plugged
             }
             Err(e) => {
                 let e = e.to_string();
                 if e != self.said {
-                    crate::log(format_args!("screen of the Push 2: {e}"));
+                    self.log(format!("screen of the Push 2: {e}"));
                     self.said = e;
                 }
                 Change::None
@@ -67,154 +106,119 @@ impl<S> Plug<S> {
         }
     }
 
-    fn plugged(&mut self, now: Duration) {
-        if self.gone.take().is_none_or(|at| now > at + DROP) {
-            return;
+    /// Counts the drops, also of one that is not ours now.
+    fn watch(&mut self, device: Option<&PathBuf>, now: Duration) {
+        if self.seen.as_ref() != device {
+            if self.seen.is_some() {
+                self.gone = Some(now);
+            }
+            self.seen = device.cloned();
         }
-        let near = self.dropped.replace(now).is_some_and(|last| now <= last + NEAR);
-        if near || self.dark(now) {
-            self.dark = Some(now + DARK);
+        let Some(at) = self.gone else {
+            return;
+        };
+        let hand = now > at + DROP;
+        if device.is_some() {
+            self.gone = None;
+            if !hand {
+                self.drop(now);
+            } else if self.stage == Stage::Off {
+                self.until = now; // its supply can be in
+            }
+        } else if hand && std::mem::take(&mut self.here) {
+            self.said.clear();
+            self.log("Push 2: gone".into());
         }
     }
 
+    fn drop(&mut self, now: Duration) {
+        self.drops += 1;
+        if self.stage == Stage::Off {
+            return; // not our doing
+        }
+        if self.dropped.replace(now).is_none_or(|last| now > last + NEAR) {
+            self.pauses = 0;
+            return;
+        }
+        let next = match self.stage {
+            Stage::All => Stage::Low,
+            Stage::Low => Stage::Dark,
+            Stage::Dark => Stage::Bare,
+            Stage::Bare | Stage::Off => {
+                self.until = now + PAUSES[self.pauses];
+                self.pauses = (self.pauses + 1).min(PAUSES.len() - 1);
+                Stage::Off
+            }
+        };
+        self.go(next);
+    }
+
+    fn go(&mut self, stage: Stage) {
+        if self.stage == stage {
+            return;
+        }
+        let what = match stage {
+            Stage::All => "normal light".into(),
+            Stage::Low => "low light".into(),
+            Stage::Dark => "lights off".into(),
+            Stage::Bare if self.stage == Stage::Off => "one try, without lights and picture".into(),
+            Stage::Bare => "no picture".into(),
+            Stage::Off => {
+                format!("hands off for {} min", (self.until.saturating_sub(self.dropped.unwrap_or_default())).as_secs() / 60)
+            }
+        };
+        self.stage = stage;
+        self.log(format!("Push 2: {what} (drop {})", self.drops));
+    }
+
+    fn log(&mut self, line: String) {
+        crate::log(format_args!("{line}"));
+        #[cfg(test)]
+        self.lines.push(line);
+    }
+
+    /// Ours, also when it may show nothing.
     pub fn screen(&self) -> Option<&S> {
         self.there.as_ref().map(|t| &t.1)
     }
 
-    /// The power supply is in: no reason for the dark any more.
-    pub fn own_power(&mut self) {
-        (self.dropped, self.dark) = (None, None);
+    /// Where a picture may go now.
+    pub fn picture(&self) -> Option<&S> {
+        self.screen().filter(|_| self.answered && self.stage <= Stage::Dark)
     }
 
-    /// Its lights stay off: they took more than USB gives.
-    pub fn dark(&self, now: Duration) -> bool {
-        self.dark.is_some_and(|until| now < until)
+    /// Before that it can have its own brightness, much more than USB gives: no light and no picture.
+    pub fn answered(&self) -> bool {
+        self.answered
+    }
+
+    pub fn stage(&self) -> Stage {
+        self.stage
+    }
+
+    /// It said where its power comes from.
+    pub fn power(&mut self, p: Power) {
+        self.answered = self.there.is_some();
+        if p == Power::Own {
+            self.afresh();
+        }
+    }
+
+    /// Setup without a picture: the user wants to see something. It is the way out without its supply.
+    pub fn input(&mut self, i: Input, now: Duration) {
+        if self.stage == Stage::Bare && i == Input::Press(Button::Setup) {
+            self.dropped = Some(now); // so that the next one counts
+            self.go(Stage::Low);
+        }
+    }
+
+    /// The reason for a lower stage can be gone.
+    pub fn afresh(&mut self) {
+        (self.dropped, self.pauses) = (None, 0);
+        self.go(Stage::All);
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::cell::Cell;
-    use std::io::ErrorKind;
-
-    const fn s(n: u64) -> Duration {
-        Duration::from_secs(n)
-    }
-
-    fn at(n: u8) -> Option<PathBuf> {
-        Some(format!("/dev/bus/usb/001/{n:03}").into())
-    }
-
-    #[test]
-    fn it_is_there_when_usb_and_midi_are() {
-        let mut p = Plug::default();
-        assert_eq!(p.look(None, false, s(0), || Ok(1)), Change::None);
-        assert_eq!(p.look(at(8), false, s(1), || Ok(1)), Change::None);
-        assert_eq!(p.look(None, true, s(2), || Ok(1)), Change::None);
-        assert!(p.screen().is_none());
-        assert_eq!(p.look(at(8), true, s(3), || Ok(1)), Change::Plugged);
-        assert_eq!(p.look(at(8), true, s(4), || Ok(2)), Change::None);
-        assert_eq!(p.screen(), Some(&1));
-        // the list of MIDI ports can be cut for a moment
-        assert_eq!(p.look(at(8), false, s(5), || Ok(2)), Change::None);
-        assert_eq!(p.look(None, false, s(6), || Ok(2)), Change::Unplugged);
-        assert!(p.screen().is_none());
-    }
-
-    #[test]
-    fn another_number_is_a_new_plug() {
-        let mut p = Plug::default();
-        p.look(at(8), true, s(0), || Ok(1));
-        assert_eq!(p.look(at(9), true, s(1), || Ok(2)), Change::Unplugged);
-        assert!(p.screen().is_none());
-        assert_eq!(p.look(at(9), true, s(2), || Ok(2)), Change::Plugged);
-        assert_eq!(p.screen(), Some(&2));
-    }
-
-    /// The old screen is let go first, else nobody can take the new one.
-    #[test]
-    fn a_screen_that_cannot_be_taken_is_tried_again() {
-        let mut p = Plug::<u8>::default();
-        let tries = Cell::new(0);
-        let no = || {
-            tries.set(tries.get() + 1);
-            Err(io::Error::from(ErrorKind::ResourceBusy))
-        };
-        assert_eq!(p.look(at(8), true, s(0), no), Change::None);
-        assert_eq!(p.look(at(8), true, s(1), no), Change::None);
-        assert_eq!(tries.get(), 2);
-        assert_eq!(p.look(at(8), true, s(2), || Ok(1)), Change::Plugged);
-    }
-
-    /// It is gone and back at once: that is no hand.
-    fn drop_at(p: &mut Plug<u8>, n: u8, now: u64) {
-        assert_eq!(p.look(at(n), true, s(now), || Ok(1)), Change::Unplugged);
-        assert_eq!(p.look(at(n), true, s(now + 1), || Ok(1)), Change::Plugged);
-    }
-
-    #[test]
-    fn two_drops_in_half_a_minute_need_the_dark() {
-        let mut p = Plug::default();
-        p.look(at(1), true, s(100), || Ok(1));
-        assert!(!p.dark(s(100)));
-        drop_at(&mut p, 2, 110);
-        assert!(!p.dark(s(111)));
-        drop_at(&mut p, 3, 150); // long after
-        assert!(!p.dark(s(151)));
-        drop_at(&mut p, 4, 170);
-        assert!(p.dark(s(171)) && p.dark(s(230)));
-        assert!(!p.dark(s(231)));
-        // and once more: light was too much again
-        drop_at(&mut p, 5, 240);
-        drop_at(&mut p, 6, 250);
-        assert!(p.dark(s(251)));
-    }
-
-    /// USB, MIDI and the screen need their time.
-    #[test]
-    fn a_slow_return_is_a_drop_too() {
-        let mut p = Plug::default();
-        p.look(at(1), true, s(100), || Ok(1));
-        for (n, now) in [(2, 110), (3, 120)] {
-            assert_eq!(p.look(None, false, s(now), || Ok(1)), Change::Unplugged);
-            p.look(at(n), false, s(now + 2), || Ok(1));
-            assert_eq!(p.look(at(n), true, s(now + 4), || Ok(1)), Change::Plugged);
-        }
-        assert!(p.dark(s(125)));
-    }
-
-    #[test]
-    fn a_drop_in_the_dark_starts_the_minute_again() {
-        let mut p = Plug::default();
-        p.look(at(1), true, s(100), || Ok(1));
-        drop_at(&mut p, 2, 110);
-        drop_at(&mut p, 3, 120);
-        drop_at(&mut p, 4, 175);
-        assert!(p.dark(s(235)));
-        assert!(!p.dark(s(236)));
-    }
-
-    #[test]
-    fn its_own_power_ends_the_dark() {
-        let mut p = Plug::default();
-        p.look(at(1), true, s(100), || Ok(1));
-        drop_at(&mut p, 2, 110);
-        drop_at(&mut p, 3, 120);
-        p.own_power();
-        assert!(!p.dark(s(122)));
-        drop_at(&mut p, 4, 125); // the cable of the supply shakes: the count starts again
-        assert!(!p.dark(s(127)));
-    }
-
-    #[test]
-    fn pulled_out_by_hand_is_no_drop() {
-        let mut p = Plug::default();
-        for n in 0..5 {
-            p.look(at(n), true, s(u64::from(n) * 7), || Ok(1));
-            assert_eq!(p.look(None, false, s(u64::from(n) * 7 + 1), || Ok(1)), Change::Unplugged);
-            assert_eq!(p.look(None, false, s(u64::from(n) * 7 + 2), || Ok(1)), Change::None);
-        }
-        assert!(!p.dark(s(35)));
-    }
-}
+#[path = "plug_tests.rs"]
+mod tests;

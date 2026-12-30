@@ -5,7 +5,7 @@ use super::choices::{Choice, ChoicesView, Hand};
 use crate::ctx::{Ctx, Kept};
 use crate::keys::{Button, Input};
 use crate::lights::Lamps;
-use crate::power::{Level, Power, Setup};
+use crate::power::{Level, Power, Setup, Stage};
 use crate::view::Body;
 use serde_json::Value;
 
@@ -80,12 +80,15 @@ impl Page for SetupPage {
     }
 
     fn body(&self, ctx: &Ctx) -> Body {
-        let power = match ctx.power {
-            None => "NOT KNOWN YET",
-            Some(Power::Usb) => "USB ONLY, SO THE LIGHTS ARE DIM",
-            Some(Power::Own) => "ITS OWN SUPPLY",
+        let power = match (ctx.stage, ctx.power) {
+            (Stage::All, None) => "POWER: NOT KNOWN YET",
+            (Stage::All, Some(Power::Usb)) => "POWER: USB ONLY, SO THE LIGHTS ARE DIM",
+            (Stage::All, Some(Power::Own)) => "POWER: ITS OWN SUPPLY",
+            (Stage::Low, _) => "LOW: USB POWER",
+            (Stage::Dark, _) => "LIGHTS OFF: USB POWER",
+            (Stage::Bare | Stage::Off, _) => "NO PICTURE: USB POWER",
         };
-        let about = format!("ADD-ON {}   PUSHHACK SCRIPT {}   POWER: {power}", env!("CARGO_PKG_VERSION"), ctx.script_version());
+        let about = format!("ADD-ON {}   PUSHHACK SCRIPT {}   {power}", env!("CARGO_PKG_VERSION"), ctx.script_version());
         Body::Setup(SetupView { lists: lists(ctx), about })
     }
 
