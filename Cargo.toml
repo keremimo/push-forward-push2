@@ -1,0 +1,27 @@
+[package]
+name = "push2"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.92"
+license = "MIT"
+publish = false
+
+[dependencies]
+push-app = { git = "https://github.com/keremimo/push-forward", rev = "1101cf9725a165e798edbeb75809181f8b321e3b" }
+push-draw = { git = "https://github.com/keremimo/push-forward", rev = "1101cf9725a165e798edbeb75809181f8b321e3b" }
+push-map = { git = "https://github.com/keremimo/push-forward", rev = "1101cf9725a165e798edbeb75809181f8b321e3b" }
+push-midi = { git = "https://github.com/keremimo/push-forward", rev = "1101cf9725a165e798edbeb75809181f8b321e3b" }
+push-screen = { git = "https://github.com/keremimo/push-forward", rev = "1101cf9725a165e798edbeb75809181f8b321e3b" }
+serde_json = { version = "1", default-features = false, features = ["std"] }
+
+[dev-dependencies]
+png = "0.18"
+
+# the drawing
+[profile.dev]
+opt-level = 1
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+strip = "symbols"

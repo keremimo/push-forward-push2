@@ -1,0 +1,9 @@
+{
+  "id": "push2",
+  "name": "Push 2",
+  "version": "0.1.0",
+  "description": "Use a Push 2 on the USB port as a second surface with its own view: clips, mixer and devices. Needs PushForward and its Remote Script in Live.",
+  "binary": "push2",
+  "enabled": true,
+  "port": 7711
+}
