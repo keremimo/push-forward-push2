@@ -1,5 +1,6 @@
 //! Delete and a knob: the automation goes, else the value is the start value again.
 
+use super::clips::Edit;
 use super::own::track_ref;
 use super::{Ask, Ctx, What};
 use crate::keys::Button;
@@ -14,41 +15,41 @@ impl Ctx {
         };
         let clip = self.clip_id();
         let plays = clip.is_some() && clip == self.track().and_then(|t| t.clip); // only then `auto` is about this clip
-        let seen = plays && p.auto > 0 && self.set.clip.get().is_some_and(|c| c.automation);
+        let auto = self.numbered(what).map_or(0, |p| p.auto);
+        let seen = plays && auto > 0 && self.set.clip.get().is_some_and(|c| c.automation);
         if self.held.with(Button::Automate) || seen {
-            self.clear_one(what, clip);
+            self.clear_one(what, clip, seen);
         } else {
             self.reset(what, &p);
         }
     }
 
-    fn clear_one(&mut self, what: What, clip: Option<u64>) {
+    fn clear_one(&mut self, what: What, clip: Option<u64>, seen: bool) {
         let Some(clip) = clip else {
             return self.say("NO CLIP");
         };
         if !matches!(what, What::Param(_) | What::Master | What::Volume(_) | What::Pan(_) | What::Send(..)) {
             return self.say("THIS HAS NO AUTOMATION");
         }
-        let Some(id) = self.number(what) else {
+        let Some(id) = self.numbered(what).map(|p| p.id) else {
             return self.say("PICK ITS TRACK FIRST");
         };
-        self.say(&format!("AUTOMATION DELETED: {}", self.label(what)));
-        self.ask("clip", "clear_automation", json!({"clip_id": clip, "param_id": id}));
+        self.edit(Edit::ClearOne(what, seen), "clip", "clear_automation", json!({"clip_id": clip, "param_id": id}));
     }
 
-    /// Live's number of the parameter. The mixer has them only for the own track.
-    fn number(&self, what: What) -> Option<u64> {
+    /// As Live tells it with its number and its automation: of the mixer only for the own track.
+    fn numbered(&self, what: What) -> Option<&Param> {
         let own = |id: u64| self.track().filter(|t| t.id == id);
         let master = self.set.tracks.master.as_ref().map_or(0, |m| m.id);
-        let id = match what {
-            What::Param(id) => Some(id),
-            What::Master => own(master)?.volume.as_ref().map(|p| p.id),
-            What::Volume(t) => own(t)?.volume.as_ref().map(|p| p.id),
-            What::Pan(t) => own(t)?.pan.as_ref().map(|p| p.id),
-            What::Send(t, i) => own(t)?.sends.iter().find(|s| s.index == i).map(|p| p.id),
+        let p = match what {
+            What::Param(id) => self.set.device.get()?.params.iter().find(|p| p.id == id),
+            What::Master => own(master)?.volume.as_ref(),
+            What::Volume(t) => own(t)?.volume.as_ref(),
+            What::Pan(t) => own(t)?.pan.as_ref(),
+            What::Send(t, i) => own(t)?.sends.iter().find(|s| s.index == i),
             _ => None,
         };
-        id.filter(|id| *id != 0)
+        p.filter(|p| p.id != 0)
     }
 
     fn reset(&mut self, what: What, p: &Param) {

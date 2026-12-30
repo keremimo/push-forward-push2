@@ -187,7 +187,9 @@ fn delete_takes_the_device_away_and_picks_the_next() {
     let delete = |id: usize| json!({"ns": "device", "cmd": "delete", "device_id": id});
     let mut b = Bench::locked();
     b.press(Button::Delete);
-    assert_eq!(b.press(Button::Upper(0)), [delete(number(0, 0))]);
+    let sent = b.press_all(Button::Upper(0));
+    assert_eq!((&sent[0].1, said(&b)), (&delete(number(0, 0)), "")); // Live did not do it yet
+    b.answer(sent[0].0, Value::Null);
     assert_eq!((b.own["device_id"].clone(), said(&b)), (json!(number(0, 1)), "DELETED: SERUM 2"));
     assert_eq!(b.press(Button::Upper(1)), [delete(number(0, 1))]);
     assert_eq!(b.own["device_id"], number(0, 2));

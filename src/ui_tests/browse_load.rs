@@ -283,7 +283,7 @@ fn a_load_of_what_live_forgot_finds_it_first() {
     s.run(300);
     assert_eq!(s.sent(), [load_on("Analog", json!({"replace": 7}))]);
     s.done("load_on", Err("gone")); // once is enough
-    assert_eq!(s.said(), Some("LIVE SAYS NO: GONE"));
+    assert_eq!(s.said(), Some("IT IS NOT THERE ANY MORE"));
     // it is not there any more: nothing else is loaded
     s.press(LOAD);
     s.sent();

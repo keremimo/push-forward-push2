@@ -2,7 +2,7 @@
 //! track or scene by Live's number: the Set can be another one than on the pads by now.
 
 use super::own::{Pick, Spot, track_ref};
-use super::{Ask, Ctx, Switch, Told};
+use super::{Ask, Ctx, Switch, Told, What};
 use crate::keys::Button;
 use crate::model::Slot;
 use push_app::script::Refused;
@@ -48,7 +48,10 @@ pub(super) enum Edit {
     DeleteScene,
     Double,
     Quantize,
-    ClearAutomation,
+    /// There was some.
+    ClearAutomation(bool),
+    /// Of this value. And that there was some, as far as we know.
+    ClearOne(What, bool),
     RestoreAutomation,
     /// The slot for the first step on this track, and its clip.
     Room(u64),
@@ -312,7 +315,8 @@ impl Ctx {
 
     pub fn clear_automation(&mut self) {
         if let Some(id) = self.clip_to_edit() {
-            self.edit(Edit::ClearAutomation, "clip", "clear_automation", json!({"clip_id": id}));
+            let had = self.set.clip.get().is_some_and(|c| c.automation);
+            self.edit(Edit::ClearAutomation(had), "clip", "clear_automation", json!({"clip_id": id}));
         }
     }
 
@@ -384,7 +388,10 @@ impl Ctx {
             Edit::DeleteScene => "SCENE DELETED".into(),
             Edit::Double => "THE LOOP IS TWICE AS LONG".into(),
             Edit::Quantize => format!("QUANTIZED: {}, {} %", GRIDS[self.grid() - 1], self.amount() * 10),
-            Edit::ClearAutomation => "AUTOMATION OF THE CLIP DELETED".into(),
+            Edit::ClearAutomation(true) => "AUTOMATION OF THE CLIP DELETED".into(),
+            Edit::ClearAutomation(false) => "THE CLIP HAD NO AUTOMATION".into(),
+            Edit::ClearOne(what, true) => format!("AUTOMATION DELETED: {}", self.label(what)),
+            Edit::ClearOne(what, false) => format!("NO AUTOMATION NOW: {}", self.label(what)),
             Edit::RestoreAutomation => "AUTOMATION IS BACK".into(),
             Edit::Slices => "THE SIMPLER IS A DRUM RACK NOW".into(),
             Edit::Record | Edit::Overdub => match data["does"].as_str().unwrap_or_default() {
@@ -425,7 +432,6 @@ impl Ctx {
             "not_armed" => "ARM WITH SHIFT + RECORD",
             "slot_taken" if matches!(e, Edit::Create(..)) => "THERE IS A CLIP BY NOW: TRY AGAIN",
             "slot_taken" => "THERE IS A CLIP BY NOW: PRESS AGAIN FOR OVERDUB",
-            "bad_pad" => "THE DRUM PAD IS EMPTY",
             "failed" => "LIVE COULD NOT DO IT",
             _ => return self.say_no(no),
         };

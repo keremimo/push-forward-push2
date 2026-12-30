@@ -120,3 +120,48 @@ fn another_own_clip_has_other_options() {
     assert_eq!(row(&b).title, "NOTHING TO CONVERT");
     assert_eq!(b.press(Button::Lower(0)), NONE);
 }
+
+fn a_pad(note: u8, name: &str, selected: bool) -> Value {
+    json!({"note": note, "name": name, "chain_id": 5, "selected": selected})
+}
+
+/// The pad that Live had selected when the page opened was another one.
+#[test]
+fn the_pad_is_the_one_that_is_picked_now() {
+    let (mut b, sent) = open(true, json!([]), json!(70));
+    yes(&mut b, &sent, "convert_options", json!({"options": []}));
+    yes(&mut b, &sent, "drum_pads", json!({"pads": [a_pad(36, "Kick", true), a_pad(38, "Snare", false)]}));
+    assert_eq!(row(&b).line, "DRUM PAD: Kick"); // nothing is picked here: Live's
+    for (note, line, want) in [(38, "DRUM PAD: Snare", 38), (36, "DRUM PAD: Kick", 36)] {
+        b.ui.ctx.drum_pad = Some((70, note));
+        b.wait(25);
+        assert_eq!(row(&b).line, line);
+        b.press(Button::Clip);
+        let sent = b.press_all(Button::Convert);
+        yes(&mut b, &sent, "drum_pads", json!({"pads": [a_pad(36, "Kick", true), a_pad(38, "Snare", false)]}));
+        assert_eq!(row(&b).line, line);
+        assert_eq!(b.press(Button::Lower(0)), [line_of(want)]);
+        b.topic("tracks", tracks(13, 2)); // it is there
+        b.wait(25);
+        b.topic("tracks", tracks(12, 2));
+    }
+    // an empty one, and one of another rack
+    b.ui.ctx.drum_pad = Some((70, 50));
+    b.wait(25);
+    assert_eq!((b.press(Button::Lower(0)), row(&b).options.len()), (vec![], 0));
+}
+
+fn line_of(note: u8) -> Value {
+    line("notes", "pad_to_track", json!({"device_id": 70, "note": note}))
+}
+
+/// Between Live's word and our next look, the screen still knew the old ones.
+#[test]
+fn what_is_no_longer_shown_is_not_converted() {
+    let (mut b, sent) = open(false, json!([]), Value::Null);
+    yes(&mut b, &sent, "convert_options", json!({"options": AUDIO}));
+    assert_eq!(row(&b).options.len(), 5);
+    b.topic("own.track", own_track(Some(1003)));
+    assert_eq!(row(&b).options.len(), 0);
+    assert_eq!(b.press(Button::Lower(1)), NONE);
+}

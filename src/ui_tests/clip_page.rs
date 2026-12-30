@@ -302,3 +302,17 @@ fn quantize_while_recording_and_the_count_in() {
     assert_eq!(b.press(Button::Lower(3)), [] as [Value; 0]);
     assert_eq!((b.said(), lists(&b)[3].1.clone()), ("SET THE COUNT-IN ON THE PUSH 3".into(), "None".into()));
 }
+
+/// A turn can wait for the answer to the one before. The loop of that clip is not known any more then.
+#[test]
+fn a_loop_that_is_not_known_is_not_guessed() {
+    for knob in [2, 3] {
+        let mut b = page(true);
+        let id = b.press_all(Input::Turn(Enc::N(knob), 8))[0].0;
+        b.press(Input::Turn(Enc::N(knob), 8)); // waits
+        b.ui.ctx.pick_clip(Some(1003));
+        let mut sent = b.answer(id, Value::Null);
+        sent.extend((0..20).flat_map(|_| b.wait(100)));
+        assert!(sent.iter().all(|v| v["cmd"] != "set"), "{knob}: {sent:?}");
+    }
+}

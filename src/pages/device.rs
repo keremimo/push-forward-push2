@@ -53,6 +53,8 @@ pub struct DevicePage {
     last: Option<Device>,
     /// Which pad of this drum rack is picked?
     asked: Option<(u64, u64)>,
+    /// Devices that Live deletes: our question, and the name.
+    deletes: Vec<(u64, String)>,
 }
 
 /// Without "Device On", and without macros that Live does not show.
@@ -174,8 +176,7 @@ impl DevicePage {
             }
         }
         let tab = &row.tabs[n];
-        ctx.ask("device", "delete", json!({"device_id": tab.id}));
-        ctx.say(&format!("DELETED: {}", tab.name));
+        self.deletes.push((ctx.ask("device", "delete", json!({"device_id": tab.id})), tab.name.clone()));
     }
 
     fn shift(&mut self, ctx: &mut Ctx, by: isize) {
@@ -272,6 +273,13 @@ impl Page for DevicePage {
         let News::Answer(a) = n else {
             return false;
         };
+        if let Some(i) = self.deletes.iter().position(|d| d.0 == a.id) {
+            let (_, name) = self.deletes.swap_remove(i);
+            if a.data.is_ok() {
+                ctx.say(&format!("DELETED: {name}"));
+            }
+            return a.data.is_ok();
+        }
         let Some((_, rack)) = self.asked.take_if(|asked| asked.0 == a.id) else {
             return false;
         };
