@@ -91,7 +91,7 @@ fn bar(c: &OwnClip) -> f64 {
 /// All of it that can play, as Live has it: from, to. One that is recorded has no end yet: as many times 4 bars as it needs.
 fn whole(ctx: &Ctx, c: &OwnClip) -> (f64, f64) {
     let from = c.start.min(c.loop_start);
-    if c.recording && !c.overdub {
+    if c.endless {
         let (bars, at) = (4. * bar(c), ctx.set.play.pos.unwrap_or(from));
         return (from, from + bars * (((at - from) / bars).floor().max(0.) + 1.));
     }
@@ -101,7 +101,8 @@ fn whole(ctx: &Ctx, c: &OwnClip) -> (f64, f64) {
 fn roll(ctx: &Ctx, c: &OwnClip) -> Roll {
     let (from, to) = whole(ctx, c);
     let v = |f| ctx.newest_of_clip(c.id, f);
-    let looped = (v(Field::Looping) > 0.5).then(|| (v(Field::LoopStart), v(Field::LoopStart) + v(Field::LoopLength)));
+    let looped =
+        (v(Field::Looping) > 0.5 && !c.endless).then(|| (v(Field::LoopStart), v(Field::LoopStart) + v(Field::LoopLength)));
     Roll {
         from,
         to,

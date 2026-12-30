@@ -118,8 +118,8 @@ impl Ctx {
         };
         let w = &self.set.window;
         let row = match at {
-            Spot::At(n) => n.checked_sub(w.scene).filter(|n| *n < w.scenes.len()),
-            Spot::Is(id) => w.scenes.iter().position(|s| s.id == id),
+            Spot::At(n, 0) => n.checked_sub(w.scene).filter(|n| *n < w.scenes.len()),
+            Spot::At(_, id) | Spot::Is(id) => w.scenes.iter().position(|s| s.id == id),
         };
         let own = self.track_id();
         let column = w.tracks.iter().position(|t| Some(t.id) == own);
@@ -128,8 +128,8 @@ impl Ctx {
         let recorded = self.clips.before.and_then(|b| self.track()?.clip.filter(|c| Some(*c) != b));
         match (clip.or(recorded), at, row) {
             (Some(id), ..) => self.pick_clip(Some(id)),
-            (_, Spot::At(_), Some(row)) => self.own.clip = Pick::Slot(Spot::Is(self.set.window.scenes[row].id)),
-            (_, Spot::At(n), None) => self.show_scene(n),
+            (_, Spot::At(..), Some(row)) => self.own.clip = Pick::Slot(Spot::Is(self.set.window.scenes[row].id)),
+            (_, Spot::At(n, _), None) => self.show_scene(n),
             _ => {}
         }
     }
@@ -160,12 +160,16 @@ impl Ctx {
     /// the Session's record switch.
     pub fn record(&mut self) {
         if let (Pick::Slot(at), Some(track)) = (self.own.clip, self.track_id()) {
-            self.clips.before = Some(self.track().and_then(|t| t.clip));
+            // again before we saw the clip: that ends it
+            let again = self.clips.before.replace(self.track().and_then(|t| t.clip)).is_some();
             let scene = match at {
-                Spot::At(n) => json!(n),
-                Spot::Is(id) => json!(track_ref(id)),
+                Spot::At(n, 0) => json!(n),
+                Spot::At(_, id) | Spot::Is(id) => json!(track_ref(id)),
             };
-            let more = json!({"track": track_ref(track), "scene": scene, "length": self.fixed_beats()});
+            let mut more = json!({"track": track_ref(track), "scene": scene, "length": self.fixed_beats()});
+            if !again {
+                more["only_empty"] = true.into(); // no overdub in a clip that we did not see
+            }
             return self.edit(Edit::Record, "session", "record", more);
         }
         let audio = self.set.clip.get().is_some_and(|c| !c.midi && !c.recording);
@@ -332,7 +336,7 @@ impl Ctx {
         let line = match e {
             Edit::New(track) if self.track_id() != Some(track) => return,
             Edit::New(_) => {
-                self.pick_spot(Spot::At(scene));
+                self.pick_spot(Spot::At(scene, data["scene_id"].as_u64().unwrap_or(0)));
                 format!("RECORD STARTS IN SCENE {}", scene + 1)
             }
             Edit::Copy => format!("THE COPY IS IN SCENE {}", scene + 1),
@@ -354,7 +358,6 @@ impl Ctx {
                 "record" => "RECORDS UNTIL YOU PRESS AGAIN".into(),
                 "end" => "RECORDED".into(),
                 "stop" => "OVERDUB OFF".into(),
-                _ if e == Edit::Record => "THERE IS A CLIP BY NOW: OVERDUB".into(),
                 _ => "OVERDUB ON".into(),
             },
             // it can be seen, or it is said when the track is there
@@ -367,7 +370,9 @@ impl Ctx {
         match e {
             Edit::Make(_) => self.clips.made = None,
             Edit::Record => {
-                self.clips.before = None;
+                if no.code != "slot_taken" {
+                    self.clips.before = None;
+                }
                 if no.code == "bad_scene" {
                     self.pick_clip(None);
                 }
@@ -383,6 +388,7 @@ impl Ctx {
             "wrong_clip_kind" => "ONLY FOR MIDI CLIPS",
             "not_armed" if self.track().is_some_and(|t| t.kind == "midi") => "PRESS NOTE, OR ARM WITH SHIFT + RECORD",
             "not_armed" => "ARM WITH SHIFT + RECORD",
+            "slot_taken" => "THERE IS A CLIP BY NOW: PRESS AGAIN FOR OVERDUB",
             "bad_pad" => "THE DRUM PAD IS EMPTY",
             "failed" => "LIVE COULD NOT DO IT",
             _ => return self.say_no(no),

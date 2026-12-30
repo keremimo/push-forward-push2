@@ -27,7 +27,7 @@ fn new_stops_the_track_and_record_starts_in_the_slot_it_found() {
     b.answer(sent[0].0, json!({"scene": 3}));
     assert_eq!((b.own["clip_id"].clone(), b.said()), (Value::Null, "RECORD STARTS IN SCENE 4".into()));
     let sent = b.press_all(Button::Record);
-    assert_eq!(sent[0].1, session("record", json!({"track": "id:101", "scene": "id:503", "length": 0.0})));
+    assert_eq!(sent[0].1, session("record", json!({"track": "id:101", "scene": "id:503", "length": 0.0, "only_empty": true})));
     b.answer(sent[0].0, json!({"does": "record"}));
     assert_eq!(b.said(), "RECORDS UNTIL YOU PRESS AGAIN");
 }
@@ -38,7 +38,10 @@ fn new_can_make_a_scene_below_the_pads() {
     let id = Bench::asked(&b.press_all(Button::New), "new")[0];
     b.answer(id, json!({"scene": 10})); // there were 10
     // Live did not tell of it yet
-    assert_eq!(b.press(Button::Record), [session("record", json!({"track": "id:101", "scene": 10, "length": 0.0}))]);
+    assert_eq!(
+        b.press(Button::Record),
+        [session("record", json!({"track": "id:101", "scene": 10, "length": 0.0, "only_empty": true}))]
+    );
     b.set(12, 11);
     assert_eq!(b.own["window"]["scene"], 3);
     assert_eq!(b.press(Button::Record), [session("record", json!({"track": "id:101", "scene": "id:510", "length": 0.0}))]);
@@ -93,10 +96,7 @@ fn a_recorded_clip_is_the_own_one() {
 
 #[test]
 fn record_says_what_it_did() {
-    for (does, words) in [
-        ("overdub", "THERE IS A CLIP BY NOW: OVERDUB"), // somebody was faster
-        ("record", "RECORDS UNTIL YOU PRESS AGAIN"),
-    ] {
+    for (does, words) in [("record", "RECORDS UNTIL YOU PRESS AGAIN"), ("end", "RECORDED")] {
         let mut b = Bench::clip();
         let id = Bench::asked(&b.press_all(Button::New), "new")[0];
         b.answer(id, json!({"scene": 3}));
@@ -104,7 +104,11 @@ fn record_says_what_it_did() {
         b.answer(id, json!({"does": does}));
         assert_eq!(b.said(), words);
     }
-    for (code, words) in [("not_armed", "PRESS NOTE, OR ARM WITH SHIFT + RECORD"), ("bad_scene", "IT IS NOT THERE ANY MORE")] {
+    for (code, words) in [
+        ("slot_taken", "THERE IS A CLIP BY NOW: PRESS AGAIN FOR OVERDUB"),
+        ("not_armed", "PRESS NOTE, OR ARM WITH SHIFT + RECORD"),
+        ("bad_scene", "IT IS NOT THERE ANY MORE"),
+    ] {
         let mut b = Bench::clip();
         let id = Bench::asked(&b.press_all(Button::New), "new")[0];
         b.answer(id, json!({"scene": 3}));
@@ -113,6 +117,37 @@ fn record_says_what_it_did() {
         assert_eq!(b.said(), words);
         assert_eq!(b.own["clip_id"] == "playing", code == "bad_scene");
     }
+}
+
+/// Live makes the clip a moment later. The second press ends it, and is not for an empty slot.
+#[test]
+fn a_quick_second_press_of_record_ends_it() {
+    let mut b = Bench::clip();
+    let id = Bench::asked(&b.press_all(Button::New), "new")[0];
+    b.answer(id, json!({"scene": 3}));
+    b.press(Button::Record);
+    assert_eq!(b.press(Button::Record), [session("record", json!({"track": "id:101", "scene": "id:503", "length": 0.0}))]);
+}
+
+#[test]
+fn a_slot_that_is_taken_needs_a_second_press() {
+    let mut b = Bench::clip();
+    let id = Bench::asked(&b.press_all(Button::New), "new")[0];
+    b.answer(id, json!({"scene": 3}));
+    let id = Bench::asked(&b.press_all(Button::Record), "record")[0];
+    b.live(error(id, "slot_taken"));
+    assert_eq!(b.press(Button::Record)[0].get("only_empty"), None);
+}
+
+/// The script says which one it is, also when it is not among the pads yet.
+#[test]
+fn new_names_the_scene_by_its_number() {
+    let mut b = Bench::clip();
+    let id = Bench::asked(&b.press_all(Button::New), "new")[0];
+    b.answer(id, json!({"scene": 10, "scene_id": 510, "track_id": 101}));
+    assert_eq!(b.press(Button::Record)[0]["scene"], "id:510");
+    b.set(12, 11);
+    assert_eq!(b.own["window"]["scene"], 3);
 }
 
 #[test]

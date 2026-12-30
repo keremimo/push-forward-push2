@@ -193,6 +193,23 @@ fn a_drum_pad_gets_it() {
     assert_ne!(s.place(), "ON PAD C1");
 }
 
+/// The script tried, and Live put it somewhere else. Then nothing was deleted.
+#[test]
+fn it_says_when_live_put_it_elsewhere() {
+    let mut s = Shelf::new();
+    s.walk(&["Instruments", "Analog"]);
+    assert_eq!(s.place(), "REPLACE Operator");
+    s.press(LOAD);
+    s.sent();
+    s.done("load_on", Ok(json!({"device_id": 30, "track_id": TRACK, "placed": false})));
+    assert_eq!(s.said(), Some("LOADED ANALOG, BUT AT ANOTHER PLACE. OPERATOR STAYS"));
+    let mut s = Shelf::with(Button::AddDevice, "midi", &[(7, "Operator", 1)]);
+    s.walk(&["Audio Effects", "Echo"]);
+    s.press(LOAD);
+    s.done("load_on", Ok(json!({"device_id": 30, "track_id": TRACK, "placed": false})));
+    assert_eq!(s.said(), Some("LOADED ECHO, BUT AT ANOTHER PLACE"));
+}
+
 #[test]
 fn load_and_stay_is_for_trying_sounds() {
     let mut s = Shelf::with(Button::AddDevice, "midi", &[(7, "Operator", 1)]);

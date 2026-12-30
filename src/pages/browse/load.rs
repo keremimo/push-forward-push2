@@ -136,9 +136,11 @@ impl Browse {
     fn loaded(&mut self, ctx: &mut Ctx, l: &Load, data: &Value) {
         let device = data["device_id"].as_u64();
         let track = data["track_id"].as_u64().unwrap_or(l.track);
-        let name = shown(&l.name);
+        let (name, elsewhere) = (shown(&l.name), data["placed"] == false);
         ctx.say(&match &l.old {
             _ if track != l.track => format!("LOADED {name} ON A NEW TRACK"),
+            Some(old) if elsewhere => format!("LOADED {name}, BUT AT ANOTHER PLACE. {old} STAYS"),
+            None if elsewhere => format!("LOADED {name}, BUT AT ANOTHER PLACE"),
             Some(old) if device.is_none() => format!("LOADED {name}, {old} STAYS"), // a plugin that comes later
             _ => format!("LOADED {name}"),
         });

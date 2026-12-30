@@ -2,10 +2,12 @@
 
 use super::Page;
 use super::choices::{Choice, ChoicesView, Hand};
-use crate::ctx::{COUNT_IN, Ctx, GRIDS, RECORD_GRIDS, What};
+use crate::ctx::{Ctx, GRIDS, RECORD_GRIDS, What};
 use crate::keys::{Button, Input};
 use crate::lights::Lamps;
 use crate::view::Body;
+
+const COUNT_IN: [&str; 4] = ["None", "1 Bar", "2 Bars", "4 Bars"];
 
 #[derive(Default)]
 pub struct Quantize {
@@ -14,13 +16,14 @@ pub struct Quantize {
 
 fn view(ctx: &Ctx) -> ChoicesView {
     let amounts: Vec<_> = (1..=10).map(|n| format!("{n}0 %")).collect();
-    let live = |what| ctx.param(what).map_or(0, |p| ctx.shown(what, p.v) as usize);
+    let what = What::RecordQuantize;
+    let recording = ctx.param(what).map_or(0, |p| ctx.shown(what, p.v) as usize);
     ChoicesView {
         lists: vec![
             Choice::new("Grid", &GRIDS, ctx.grid() - 1),
             Choice::new("Amount", &amounts, ctx.amount() - 1),
-            Choice::new("Recording", &RECORD_GRIDS, live(What::RecordQuantize)),
-            Choice::new("Count-In", &COUNT_IN, live(What::CountIn)),
+            Choice::new("Recording", &RECORD_GRIDS, recording),
+            Choice::new("Count-In", &COUNT_IN, ctx.set.transport.count_in),
         ],
     }
 }
@@ -44,7 +47,7 @@ impl Page for Quantize {
             1 => ctx.keep_grid(ctx.grid(), n + 1),
             _ if n == v.lists[list].picked => {}
             2 => ctx.put(What::RecordQuantize, n as f64),
-            _ => ctx.put(What::CountIn, n as f64),
+            _ => ctx.say("SET THE COUNT-IN ON THE PUSH 3"), // Live lets nobody else
         }
         true
     }

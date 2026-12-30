@@ -168,7 +168,11 @@ fn an_arrow_to_an_empty_slot_and_record() {
     b.press(Button::Arrow(Dir::Down));
     b.press(Button::Arrow(Dir::Down));
     assert_eq!(b.said(), "SCENE 2: EMPTY");
-    let want = line("session", "record", json!({"track": "id:102", "scene": format!("id:{}", SCENE + 1), "length": 0.0}));
+    let want = line(
+        "session",
+        "record",
+        json!({"track": "id:102", "scene": format!("id:{}", SCENE + 1), "length": 0.0, "only_empty": true}),
+    );
     assert_eq!(b.press(Button::Record), std::slice::from_ref(&want));
     // the pedal is the same
     let mut b = on_two(json!({}), json!({}));

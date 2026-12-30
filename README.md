@@ -49,7 +49,7 @@ for a moment each second.
 | **New** | Stops the track and picks its next empty pad for **Record** |
 | **Duplicate** | Copies it to the next free pad |
 | **Double Loop** | Makes the loop twice as long, with its notes |
-| **Quantize** | Quantizes it. Hold it for half a second: a page with grid, amount, quantize while you record, and count-in |
+| **Quantize** | Quantizes it. Hold it for half a second: a page with grid, amount and quantize while you record. It also shows the count-in |
 | **Convert** | A page with what Live can make of it, see "Convert" |
 | **Automate** | Records automation, on and off. With **Shift**: brings back automation that you changed by hand. With **Delete**: deletes all automation of the clip when you let go. If you touch or turn a knob before, only its automation is deleted |
 
@@ -284,7 +284,7 @@ You can plug in the power supply at any time. The lights get bright a few second
 
 - It has no step sequencer.
 - An empty clip slot does nothing until you pick it with **Select**.
-- The count-in is only shown if this Live does not let the add-on set it.
+- It shows the count-in, but cannot set it: Live does not let an add-on do that. Set it on the Push 3.
 
 ## Build it
 

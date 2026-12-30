@@ -21,7 +21,7 @@ impl Ctx {
         let (track, s, w) = (self.track_id()?, &self.own_slot, &self.set.window);
         let went = s.at.filter(|at| at.0 == track && s.pick == self.own.clip).map(|at| at.1);
         let seen = || match self.own.clip {
-            Pick::Slot(Spot::At(n)) => Some(n),
+            Pick::Slot(Spot::At(n, _)) => Some(n),
             Pick::Slot(Spot::Is(id)) => w.scenes.iter().position(|s| s.id == id).map(|n| w.scene + n),
             _ => {
                 let id = self.clip_id()?;
@@ -40,7 +40,7 @@ impl Ctx {
             self.keep_track(track); // the slot belongs to it
             self.show_own_track();
             self.show(None, Some(scene));
-            self.pick_spot(Spot::At(scene));
+            self.pick_spot(Spot::At(scene, 0));
             self.own_slot = OwnSlot { at: Some((track, scene)), waits: true, pick: self.own.clip };
             self.say_slot();
         }

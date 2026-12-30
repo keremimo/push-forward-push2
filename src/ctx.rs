@@ -12,7 +12,7 @@ mod slot;
 mod values;
 mod wipe;
 
-pub use clip_values::{COUNT_IN, Field, RECORD_GRIDS};
+pub use clip_values::{Field, RECORD_GRIDS};
 pub use clips::{BLOCK, GRIDS, LENGTHS};
 pub use held::{Held, Pad, Sound};
 pub use kept::Kept;
@@ -365,12 +365,9 @@ impl Ctx {
             }
             (Ask::Edit(e), data) => self.edited(e, data),
             (Ask::Slide(f), data) => self.slid(f, data.err()),
-            (Ask::Turn(what @ (What::Clip(..) | What::RecordQuantize | What::CountIn), _), Err(no)) => {
+            (Ask::Turn(what @ (What::Clip(..) | What::RecordQuantize), _), Err(no)) => {
                 self.turns.retain(|w| w != what); // back to what Live has
-                match (what, no.code.as_str()) {
-                    (What::CountIn, "refused") => self.say("SET THE COUNT-IN ON THE PUSH 3"),
-                    _ => self.say_no(&no),
-                }
+                self.say_no(&no);
             }
             (Ask::Scale, data) => self.scale_changed(data.err()),
             (Ask::LookAtScale, data) => data.iter().for_each(|d| self.hear_scale(d)),

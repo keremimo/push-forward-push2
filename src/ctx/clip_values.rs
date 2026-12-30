@@ -200,9 +200,9 @@ impl Ctx {
         let looping = warped && at(Field::Looping) > 0.5;
         let (name, min, max, on) = match f {
             Field::Start => ("Start", at(f).min(0.), at(Field::End) - SHORTEST, true),
-            Field::End => ("End", at(Field::Start) + SHORTEST, FAR, true),
-            Field::LoopStart => ("Loop Start", at(f).min(0.), FAR, looping),
-            Field::LoopLength => ("Loop Length", at(f).min(SHORTEST), FAR, looping),
+            Field::End => ("End", at(Field::Start) + SHORTEST, FAR, !c.endless),
+            Field::LoopStart => ("Loop Start", at(f).min(0.), FAR, looping && !c.endless),
+            Field::LoopLength => ("Loop Length", at(f).min(SHORTEST), FAR, looping && !c.endless),
             Field::Looping => ("Loop", 0., 1., warped),
             Field::LaunchMode => ("Launch", 0., 3., true),
             Field::LaunchQuantization => ("Quantization", 0., 14., true),
@@ -222,6 +222,7 @@ impl Ctx {
         };
         let text = match f {
             Field::Velocity if !on => "-".into(),
+            Field::End | Field::LoopLength if c.endless => "-".into(),
             _ => words(c, f, v).unwrap_or_else(|| c.gain_text.clone()),
         };
         let max = max.max(v).max(min);
@@ -243,7 +244,6 @@ impl Ctx {
         match what {
             What::Clip(id, f) => words(self.own_clip(id)?, f, v),
             What::RecordQuantize => Some(RECORD_GRIDS.get(v as usize)?.to_string()),
-            What::CountIn => Some(COUNT_IN.get(v as usize)?.to_string()),
             _ => None,
         }
     }
@@ -387,5 +387,3 @@ pub const RECORD_GRIDS: [&str; 9] = {
     }
     all
 };
-
-pub const COUNT_IN: [&str; 4] = ["None", "1 Bar", "2 Bars", "4 Bars"];

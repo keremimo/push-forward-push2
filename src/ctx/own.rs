@@ -21,8 +21,8 @@ pub(super) enum Pick {
 /// A scene.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Spot {
-    /// Live said its place, and we did not see its number yet.
-    At(usize),
+    /// We know its place, and did not see it yet. And its number, or 0.
+    At(usize, u64),
     Is(u64),
 }
 

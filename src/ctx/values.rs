@@ -1,7 +1,7 @@
 //! All values that a knob or a button can change, in one place: what Live says of them, and what we send. A new one: one
 //! more line in `What` or `Switch`, and the compiler says where it is missing.
 
-use super::clip_values::{COUNT_IN, Field, RECORD_GRIDS};
+use super::clip_values::{Field, RECORD_GRIDS};
 use super::own::track_ref;
 use super::{Ask, Ctx};
 use crate::model::{Chain, Param, Track};
@@ -22,9 +22,8 @@ pub enum What {
     Param(u64),
     /// Of the own clip.
     Clip(u64, Field),
-    /// Out of [`RECORD_GRIDS`] and [`COUNT_IN`].
+    /// Out of [`RECORD_GRIDS`].
     RecordQuantize,
-    CountIn,
 }
 
 /// What a button turns on and off.
@@ -59,7 +58,7 @@ fn words(what: What, v: f64) -> Option<String> {
     let db = |zero: f64| (v >= 0.4).then(|| format!("{:.1} dB", (v - zero) * 40. + 0.)); // + 0.: no "-0.0"
     match what {
         What::Tempo => Some(bpm(v)),
-        What::Param(_) | What::Clip(..) | What::RecordQuantize | What::CountIn => None,
+        What::Param(_) | What::Clip(..) | What::RecordQuantize => None,
         What::Swing => Some(percent(v)),
         What::Master | What::Volume(_) => db(0.85),
         What::Send(..) => db(1.),
@@ -101,7 +100,6 @@ impl Ctx {
             What::Param(id) => self.set.device.get()?.params.iter().find(|p| p.id == id).cloned(),
             What::Clip(id, f) => self.clip_param(id, f),
             What::RecordQuantize => Some(self.setting(what, self.set.transport.record_quantize, RECORD_GRIDS.len())),
-            What::CountIn => Some(self.setting(what, self.set.transport.count_in, COUNT_IN.len())),
         }
     }
 
@@ -200,7 +198,6 @@ impl Ctx {
                     }
                 },
                 What::RecordQuantize => ("transport", "set", json!({"record_quantize": v as i64})),
-                What::CountIn => ("transport", "set", json!({"count_in": v as i64})),
             };
             self.ask_as(Ask::Turn(what, v), ns, cmd, more);
         }
@@ -216,7 +213,6 @@ impl Ctx {
             What::Param(_) => return self.was_reset(what, answer),
             What::Clip(id, f) => return self.clip_took(id, f, v),
             What::RecordQuantize => return self.set.transport.record_quantize = v as usize,
-            What::CountIn => return self.set.transport.count_in = v as usize,
             What::Swing => return self.set.transport.swing = v,
             What::Master => self.set.tracks.master.as_mut().and_then(|m| m.volume.as_mut()),
             What::Volume(t) => self.find_mut(t).and_then(|t| t.volume.as_mut()),

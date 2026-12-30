@@ -68,12 +68,16 @@ fn the_page_asks_for_the_notes_of_the_whole_clip() {
 fn a_clip_that_is_recorded_grows_by_four_bars() {
     let mut b = page(true);
     let mut c = own_clip(true);
-    (c["recording"], c["loop_end"], c["end"]) = (true.into(), json!(1e9), json!(1e9));
+    (c["recording"], c["loop_end"], c["end"]) = (true.into(), json!(63_072_000.0), json!(4.0));
     b.topic("own.clip", c);
     for (pos, to) in [(0.0, 16.0), (15.9, 16.0), (16.0, 32.0)] {
         b.topic("own.play", json!({"playing": true, "beat": 4.0, "tempo": 120.0, "pos": pos}));
         b.wait(25);
         assert_eq!((b.own["notes"]["to"].clone(), view(&b).roll.as_ref().unwrap().to), (json!(to), to));
+        assert_eq!(view(&b).roll.as_ref().unwrap().looped, None);
+        assert_eq!((texts(&b)[1].as_str(), texts(&b)[3].as_str()), ("-", "-"));
+        assert_eq!(turned(&mut b, 1, 4), NONE); // nobody can turn an end that is not there
+        assert_eq!(turned(&mut b, 3, 4), NONE);
     }
 }
 
@@ -294,8 +298,7 @@ fn quantize_while_recording_and_the_count_in() {
     assert_eq!(lists(&b)[2].1, "1/8");
     let next = b.all(Msg::Live(LiveMsg::Line(json!({"id": sent[0].0, "ok": true}))));
     assert_eq!(next[0].1, t(json!({"record_quantize": 2})));
-    let sent = b.press_all(Button::Lower(3));
-    assert_eq!(sent[0].1, t(json!({"count_in": 1})));
-    b.live(LiveMsg::Line(json!({"id": sent[0].0, "ok": false, "error": "refused", "data": {"name": "count_in", "changed": []}})));
+    // Live lets nobody set it
+    assert_eq!(b.press(Button::Lower(3)), [] as [Value; 0]);
     assert_eq!((b.said(), lists(&b)[3].1.clone()), ("SET THE COUNT-IN ON THE PUSH 3".into(), "None".into()));
 }

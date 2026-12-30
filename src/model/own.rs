@@ -167,6 +167,8 @@ pub struct OwnClip {
     pub playing: bool,
     pub recording: bool,
     pub overdub: bool,
+    /// Live records it: nobody knows its end. `length` is 0 then, and the loop has none.
+    pub endless: bool,
     /// For any parameter.
     pub automation: bool,
     pub warping: Option<bool>,
@@ -317,19 +319,22 @@ pub fn device(v: &Value) -> Option<Device> {
 }
 
 pub fn clip(v: &Value) -> Option<OwnClip> {
+    // Live says 63 072 000 while it records. No loop of ours may run so far
+    const ENDLESS: f64 = 1e6;
     let beats = |i: usize| v["signature"][i].as_u64().map_or(4, |n| n.clamp(1, 99) as u8);
+    let end = |name: &str, or: &str| Some(number(&v[name])).filter(|n| *n < ENDLESS).unwrap_or_else(|| number(&v[or]));
     v.is_object().then(|| OwnClip {
         id: id(v),
         scene: slot(&v["scene"]),
         name: text(&v["name"]),
         color: color(&v["color"]),
         midi: yes(&v["midi"]),
-        length: number(&v["length"]),
+        length: end("length", ""),
         looping: yes(&v["looping"]),
         loop_start: number(&v["loop_start"]),
-        loop_end: number(&v["loop_end"]),
+        loop_end: end("loop_end", "loop_start"),
         start: number(&v["start"]),
-        end: number(&v["end"]),
+        end: end("end", "start"),
         signature: (beats(0), beats(1)),
         launch_mode: count(&v["launch_mode"]),
         launch_quantization: count(&v["launch_quantization"]),
@@ -338,6 +343,7 @@ pub fn clip(v: &Value) -> Option<OwnClip> {
         playing: yes(&v["playing"]),
         recording: yes(&v["recording"]),
         overdub: yes(&v["overdub"]),
+        endless: number(&v["loop_end"]) >= ENDLESS || number(&v["length"]) >= ENDLESS,
         automation: yes(&v["automation"]),
         warping: v["warping"].as_bool(),
         warp_mode: slot(&v["warp_mode"]),
@@ -459,6 +465,18 @@ mod tests {
         let c =
             clip(&json!({"id": 44, "midi": false, "warping": true, "gain": 0.4, "gain_text": "0.0 dB", "pitch": -3})).unwrap();
         assert_eq!((c.warping, c.gain, c.gain_text.as_str(), c.pitch), (Some(true), Some(0.4), "0.0 dB", Some(-3.)));
+    }
+
+    /// Live has no end for a clip that it records, and says a number for two years.
+    #[test]
+    fn a_clip_that_is_recorded_has_no_end() {
+        let c = clip(
+            &json!({"id": 1, "recording": true, "length": 63_072_000.0, "loop_start": 8.0, "loop_end": 63_072_000.0, "end": 4.0}),
+        )
+        .unwrap();
+        assert_eq!((c.endless, c.loop_end, c.end, c.length), (true, 8., 4., 0.));
+        let c = clip(&json!({"id": 1, "length": 4.0, "loop_end": 4.0, "end": 4.0})).unwrap();
+        assert_eq!((c.endless, c.loop_end), (false, 4.));
     }
 
     #[test]
