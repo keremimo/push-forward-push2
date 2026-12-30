@@ -210,7 +210,11 @@ impl Ctx {
                 self.set.transport.tempo = v;
                 return;
             }
-            What::Param(_) => return self.was_reset(what, answer),
+            What::Param(id) => {
+                let p = self.set.device.get_mut().and_then(|d| d.params.iter_mut().find(|p| p.id == id));
+                p.into_iter().for_each(|p| p.v = v); // if the answer does not say it
+                return self.was_reset(what, answer);
+            }
             What::Clip(id, f) => return self.clip_took(id, f, v),
             What::RecordQuantize => return self.set.transport.record_quantize = v as usize,
             What::Swing => return self.set.transport.swing = v,

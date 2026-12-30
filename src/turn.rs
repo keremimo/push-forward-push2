@@ -6,8 +6,8 @@ use std::time::Duration;
 
 /// Live tells us old values for a while.
 const OURS: Duration = Duration::from_millis(600);
-/// The answer is lost.
-const LOST: Duration = Duration::from_secs(1);
+/// The answer is lost. Live answers nothing while it loads a plugin, and a first Windows plugin takes seconds.
+const LOST: Duration = Duration::from_secs(10);
 /// From one end to the other.
 const STEPS: f64 = 200.;
 const FINE_STEPS: f64 = 1000.;
@@ -26,7 +26,8 @@ struct Turn<K> {
 
 impl<K> Turn<K> {
     fn ours(&self, now: Duration) -> bool {
-        self.unsent || now < self.turned + OURS
+        // while Live did not take it, its old value would be a jump
+        self.unsent || self.asked.is_some() || now < self.turned + OURS
     }
 }
 
@@ -231,15 +232,18 @@ mod tests {
         t.turn(1, &p, 1, false, ms(0));
         t.send(ms(0));
         t.turn(1, &p, 1, false, ms(10));
-        assert_eq!(t.send(ms(999)), []);
-        assert_eq!(t.send(ms(1000)), [(1, 102.)]);
+        assert_eq!(t.send(ms(9999)), []);
+        assert_eq!(t.send(ms(10_000)), [(1, 102.)]);
     }
 
+    /// Not before it answered: its old value was a jump under the hand while Live was busy with a plugin.
     #[test]
-    fn live_counts_again_after_the_hand_stopped() {
+    fn live_counts_again_after_the_hand_stopped_and_live_has_it() {
         let mut t = Turns::default();
         t.turn(1, &param(0., 200.), 1, false, ms(100));
         t.send(ms(100));
+        close(t.shown(1, 7., ms(700)), 101.);
+        t.answered(1);
         close(t.shown(1, 7., ms(699)), 101.);
         close(t.shown(1, 7., ms(700)), 7.);
         // the next turn starts from Live's value, not from our old one

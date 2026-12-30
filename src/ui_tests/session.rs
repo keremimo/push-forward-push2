@@ -87,7 +87,9 @@ fn tempo_and_master() {
     assert_eq!(b.view.as_ref().unwrap().tempo, 122.);
     b.answer(sent[0].0, Value::Null);
     b.press(Button::Shift);
-    assert_eq!(b.press(Input::Turn(Enc::Tempo, -5)), [tempo(121.5)]);
+    let sent = b.press_all(Input::Turn(Enc::Tempo, -5));
+    assert_eq!(sent[0].1, tempo(121.5));
+    b.answer(sent[0].0, Value::Null);
     b.release(Button::Shift);
     b.wait(1000);
     b.topic("transport", json!({"tempo": 998.0}));
