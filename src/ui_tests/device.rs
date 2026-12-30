@@ -38,7 +38,7 @@ fn names(p: &DeviceView) -> String {
 }
 
 pub(super) fn knobs(b: &Bench) -> String {
-    page(b).knobs.iter().map(|k| k.name.as_str()).collect::<Vec<_>>().join(" ")
+    page(b).knobs.iter().flatten().map(|k| k.name.as_str()).collect::<Vec<_>>().join(" ")
 }
 
 pub(super) fn turn(device: usize, i: usize, v: f64) -> Value {
@@ -250,7 +250,7 @@ fn the_answer_of_a_turned_knob_has_the_new_words() {
     (p["v"], p["display"]) = (0.6.into(), "9 kHz".into());
     p.as_object_mut().unwrap().remove("i"); // asked by its number, Live does not say its place
     b.answer(id, p);
-    assert_eq!((page(&b).knobs[0].text.as_str(), page(&b).knobs[0].at), ("9 kHz", 0.6));
+    assert_eq!(page(&b).knobs[0].as_ref().map(|k| (k.text.as_str(), k.at)), Some(("9 kHz", 0.6)));
 }
 
 #[test]

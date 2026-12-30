@@ -14,8 +14,10 @@ use crate::model::{Device, Param};
 use crate::view::{Body, Knob, Name};
 use serde_json::{Value, json};
 
-/// Live has 16 macros in each rack, and shows only some.
-const MACROS: usize = 16;
+/// The last parameter of a rack that has no drums. All between "Device On" and this one are macros.
+const SELECTOR: &str = "Chain Selector";
+/// Of so many devices we know the bank.
+const KEPT: usize = 64;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct DeviceView {
@@ -29,12 +31,15 @@ pub struct DeviceView {
     pub after: bool,
     pub bank: usize,
     pub banks: usize,
+    /// As Live's own Push calls it. None: it is only a page of 8.
+    pub bank_name: Option<String>,
     /// The bank has the macros of a rack.
     pub macros: bool,
     /// Why there is no device. None while we wait for Live's answer.
     pub none: Option<&'static str>,
     pub locked: bool,
-    pub knobs: Vec<Knob>,
+    /// None: nothing is there.
+    pub knobs: Vec<Option<Knob>>,
     /// Automation of each of them, as in `Param`.
     pub autos: Vec<u8>,
     pub tracks: Vec<Name>,
@@ -45,6 +50,8 @@ pub struct DevicePage {
     bank: usize,
     /// The device that the bank belongs to.
     of: u64,
+    /// The banks of the devices before.
+    kept: Vec<(u64, usize)>,
     /// The rack whose chains are shown, and the picked one.
     open: Option<(u64, u64)>,
     /// The row was moved by hand to this one.
@@ -57,18 +64,48 @@ pub struct DevicePage {
     deletes: Vec<(u64, String)>,
 }
 
-/// Without "Device On", and without macros that Live does not show.
-fn params(ctx: &Ctx) -> impl Iterator<Item = &Param> {
-    let macros = ctx.set.device.get().map_or(0, |d| d.macros);
-    let hidden = move |i: usize| macros > 0 && i > macros && i <= MACROS;
-    ctx.set.device.get().into_iter().flat_map(|d| &d.params).filter(move |p| p.index != 0 && !hidden(p.index))
+/// For a device without named banks: all but "Device On", and but the macros that Live does not show. How many a rack has
+/// is not the same in each Live.
+fn params(d: &Device) -> impl Iterator<Item = &Param> {
+    let last = d.params.last().filter(|p| p.name == SELECTOR).map(|p| p.index);
+    d.params.iter().filter(move |p| p.index != 0 && (d.macros == 0 || p.index <= d.macros || Some(p.index) == last))
 }
 
 fn banks(ctx: &Ctx) -> usize {
-    params(ctx).count().div_ceil(EIGHT)
+    ctx.set.device.get().map_or(0, |d| if d.banks.is_empty() { params(d).count().div_ceil(EIGHT) } else { d.banks.len() })
 }
 
 impl DevicePage {
+    /// The parameter at a knob.
+    fn param<'a>(&self, ctx: &'a Ctx, n: usize) -> Option<&'a Param> {
+        let d = ctx.set.device.get()?;
+        if d.banks.is_empty() {
+            return params(d).nth(self.bank * EIGHT + n);
+        }
+        let id = (*d.banks.get(self.bank)?.params.get(n)?)?;
+        d.params.iter().find(|p| p.id == id)
+    }
+
+    fn turn_page(&mut self, ctx: &Ctx, right: bool) {
+        if ctx.set.device.get().is_some() {
+            self.bank = if right { (self.bank + 1).min(banks(ctx).saturating_sub(1)) } else { self.bank.saturating_sub(1) };
+        }
+    }
+
+    /// Another device starts at its first bank, one that was here before where it was.
+    fn keep_bank(&mut self, id: u64) {
+        if id == self.of {
+            return;
+        }
+        self.kept.retain(|k| k.0 != self.of);
+        if self.kept.len() >= KEPT {
+            self.kept.remove(0);
+        }
+        self.kept.push((self.of, self.bank));
+        self.bank = self.kept.iter().find(|k| k.0 == id).map_or(0, |k| k.1);
+        self.of = id;
+    }
+
     fn row(&self, ctx: &Ctx) -> Row {
         Row::of(ctx, self.open, self.last.as_ref())
     }
@@ -238,8 +275,7 @@ impl Page for DevicePage {
         match i {
             Input::Press(Button::Upper(n)) => self.upper(ctx, n),
             Input::Press(Button::Page(dir)) if ctx.held.is(Button::Shift) => self.scroll(ctx, dir == Dir::Right),
-            Input::Press(Button::Page(Dir::Left)) => self.bank = self.bank.saturating_sub(1),
-            Input::Press(Button::Page(_)) => self.bank = (self.bank + 1).min(banks(ctx).saturating_sub(1)),
+            Input::Press(Button::Page(dir)) => self.turn_page(ctx, dir == Dir::Right),
             // with a clip that was taken it goes to the pads: they look for a place for it
             Input::Press(Button::Arrow(dir @ (Dir::Left | Dir::Right)))
                 if ctx.taken_clip().is_none() && ctx.held.with(Button::Duplicate) =>
@@ -253,14 +289,13 @@ impl Page for DevicePage {
     }
 
     fn knob(&self, ctx: &Ctx, n: usize) -> Option<What> {
-        params(ctx).nth(self.bank * EIGHT + n).map(|p| What::Param(p.id))
+        self.param(ctx, n).map(|p| What::Param(p.id))
     }
 
     fn news(&mut self, ctx: &mut Ctx, n: &News) -> bool {
         if let Some(d) = ctx.set.device.get() {
-            // another one starts at its first bank
-            self.bank = if d.id == self.of { self.bank.min(banks(ctx).saturating_sub(1)) } else { 0 };
-            self.of = d.id;
+            self.keep_bank(d.id);
+            self.bank = self.bank.min(banks(ctx).saturating_sub(1)); // they can be fewer now
             if let Some(open) = self.open.filter(|o| o.0 == d.id) {
                 // the picked chain can be gone
                 let there = d.chains.iter().find(|c| c.id == open.1).or(d.chains.first());
@@ -290,6 +325,9 @@ impl Page for DevicePage {
     }
 
     fn body(&self, ctx: &Ctx) -> Body {
+        let device = ctx.set.device.get();
+        let shown: Vec<_> = (0..EIGHT).map(|n| self.param(ctx, n)).collect();
+        let used = shown.iter().rposition(Option::is_some).map_or(0, |n| n + 1);
         let row = self.row(ctx);
         let (first, (tabs, picked)) = (row.first(self.first), row.shown(self.first));
         Body::Device(DeviceView {
@@ -300,11 +338,12 @@ impl Page for DevicePage {
             after: first + row.fit() < row.tabs.len(),
             bank: self.bank,
             banks: banks(ctx),
-            macros: ctx.set.device.get().is_some_and(|d| self.bank * EIGHT < d.macros),
+            bank_name: device.and_then(|d| d.banks.get(self.bank)).map(|b| b.name.clone()),
+            macros: device.is_some_and(|d| d.banks.is_empty() && self.bank * EIGHT < d.macros),
             none: (ctx.set.device == Told::Nothing).then_some("NO DEVICE"),
             locked: ctx.locked(),
-            knobs: (0..EIGHT).map_while(|n| ctx.knob(self.knob(ctx, n)?)).collect(),
-            autos: params(ctx).skip(self.bank * EIGHT).take(EIGHT).map(|p| p.auto).collect(),
+            knobs: shown[..used].iter().map(|p| ctx.knob(What::Param((*p)?.id))).collect(),
+            autos: shown[..used].iter().map(|p| p.map_or(0, |p| p.auto)).collect(),
             tracks: names(ctx),
         })
     }

@@ -16,18 +16,17 @@ pub fn draw(p: &mut Pen, d: &DeviceView) {
         p.left(3 * COLUMN + 6, STATUS, "FOLLOWS PUSH 3", 15, SKY);
     }
     if d.banks > 0 {
-        p.left(
-            4 * COLUMN + 6,
-            STATUS,
-            &format!("{} {}/{}", if d.macros { "MACROS" } else { "BANK" }, d.bank + 1, d.banks),
-            15,
-            INK,
-        );
+        let left = if d.locked { 3 * COLUMN + 6 } else { 3 * COLUMN + 6 + 15 * LETTER };
+        let right = LINE - 2 * LETTER;
+        let line = bank(d, ((right - left) / LETTER) as usize);
+        // a long one starts further to the left
+        text::draw(p.0, (right - text::width(&line)).min(4 * COLUMN + 6), STATUS, &line, INK);
     }
     if let Some(none) = d.none {
         text::draw_scaled(p.0, (W - text::width_scaled(none, BIG)) / 2, 92, BIG, none, INK);
     }
     for (i, k) in d.knobs.iter().enumerate().take(8) {
+        let Some(k) = k else { continue };
         p.middle(center(i), 52, 1, &k.name, INK);
         knob(p, i, k, SKY);
         dot(p, center(i) + 34, 60, d.autos.get(i).copied().unwrap_or(0));
@@ -52,6 +51,13 @@ fn tab(p: &mut Pen, column: usize, t: &Tab, picked: bool) {
     if let Some(color) = t.color {
         p.0.fill(x, 19, COLUMN - 2 * GAP, 2, of_track(color));
     }
+}
+
+/// Which bank it is. The number is always there: a long name is cut.
+fn bank(d: &DeviceView, letters: usize) -> String {
+    let name = d.bank_name.as_deref().filter(|n| !n.is_empty()).unwrap_or(if d.macros { "MACROS" } else { "BANK" });
+    let number = format!(" {}/{}", d.bank + 1, d.banks);
+    format!("{}{number}", text::truncate(name, letters.saturating_sub(number.len())))
 }
 
 /// The end of the way counts most: what does not fit is cut from the front.

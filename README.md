@@ -3,7 +3,7 @@
 An add-on for Ableton Push 3 Standalone. Plug a Push 2 into the USB-A port, and it controls the same Live, with a view
 of its own. For example, you play one track on the Push 2 and another one on the Push 3.
 
-![The Device page: eight parameters of EQ Eight](docs/device.png)
+![The Device page: the filter of Operator](docs/device.png)
 
 This is an unofficial add-on. Ableton does not support it.
 
@@ -213,10 +213,15 @@ Press **Mix**. The 8 knobs belong to the 8 tracks above the pads.
 
 ## Devices
 
-![The Device page: eight parameters of EQ Eight, in a rack](docs/device.png)
+![The Device page: the bank Filter of Operator](docs/device.png)
 
 Press **Device**. The 8 knobs turn 8 parameters of a device. **Page** left and right show the next ones. The screen shows
 the way to the device: track, rack, chain, device.
+
+Many of Live's own devices have banks with names, the same ones as on a Push from Ableton. The screen shows the name and the
+number, for example `FILTER 3/9`. A knob with nothing above it does nothing here. Parameters that are in no bank are only in
+Live. Plugins, racks and other devices have pages of 8 with all their parameters, for example `BANK 1/25`. A rack shows as many
+macros as Live does. Each device stays at the bank where you left it.
 
 The knobs stay on your device, whatever you select on the Push 3. Only after **Shift + Device** they go to the device that is
 selected on the Push 3, on the track of the Push 2. The screen then says **FOLLOWS PUSH 3**.

@@ -128,6 +128,8 @@ pub struct Device {
     /// From the track down to this one: rack, chain, rack, chain, by number and name. Empty: it is on the track itself.
     pub path: Vec<(u64, String)>,
     pub params: Vec<Param>,
+    /// As Live's own Push has them. Empty: it has none for this device.
+    pub banks: Vec<Bank>,
     pub chains: Vec<Chain>,
     pub drums: bool,
     pub macros: usize,
@@ -135,6 +137,13 @@ pub struct Device {
     pub parent: Option<(u64, u64)>,
     /// All in the same chain, with this one.
     pub siblings: Vec<OnTrack>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Bank {
+    pub name: String,
+    /// Live's number of the parameter at each knob. None: nothing is there.
+    pub params: [Option<u64>; 8],
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -307,6 +316,15 @@ pub fn own_track(v: &Value) -> Option<OwnTrack> {
     })
 }
 
+/// In it are places in Live's list, and we leave out some of that list: so by number from here on.
+fn bank(v: &Value, params: &[Value]) -> Bank {
+    let at = |n: usize| {
+        let place = usize::try_from(v["params"].get(n)?.as_u64()?).ok()?;
+        param(params.get(place)?).map(|p| p.id)
+    };
+    Bank { name: text(&v["name"]), params: std::array::from_fn(at) }
+}
+
 pub fn device(v: &Value) -> Option<Device> {
     let chain = |c: &Value| Chain {
         id: id(c),
@@ -324,6 +342,7 @@ pub fn device(v: &Value) -> Option<Device> {
         on: v["on"].as_bool() != Some(false),
         path: list(&v["path"]).iter().map(|p| (id(p), text(&p["name"]))).collect(),
         params: list(&v["params"]).iter().filter_map(param).collect(),
+        banks: list(&v["banks"]).iter().map(|b| bank(b, list(&v["params"]))).collect(),
         chains: list(&v["chains"]).iter().map(chain).collect(),
         drums: yes(&v["drums"]),
         macros: count(&v["macros"]),

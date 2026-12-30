@@ -52,6 +52,47 @@ fn device_columns_do_not_overlap() {
     assert!(draw(&device(1, "")).pixels() != draw(&device(2, "")).pixels());
 }
 
+fn follows(mut v: View) -> View {
+    if let Body::Device(d) = &mut v.body {
+        d.locked = false;
+    }
+    v
+}
+
+/// Between the way to the device, or the word that it follows, and the line about what just happened.
+#[test]
+fn the_name_of_a_bank_stays_in_its_place() {
+    let status = |c: &Canvas, from: i32, to: i32| {
+        (from..to).flat_map(|x| (21..36).map(move |y| (x, y))).map(|(x, y)| c.get(x, y)).collect::<Vec<_>>()
+    };
+    let long = |mut v: View| {
+        if let Body::Device(d) = &mut v.body {
+            d.path = vec![LONG.into()];
+        }
+        v
+    };
+    let is = |a: &View, b: &View, from, to| status(&draw(a), from, to) == status(&draw(b), from, to);
+    let (short, other, wide) = (long(bank("A")), long(bank("Oscillator")), long(bank(LONG)));
+    for (from, to) in [(0, 360), (557, W)] {
+        assert!(is(&short, &wide, from, to), "{from}");
+    }
+    assert!(!is(&short, &other, 360, 565) && !is(&other, &wide, 360, 565));
+    let (short, wide) = (follows(short), follows(wide));
+    assert!(is(&short, &wide, 0, 470) && is(&short, &wide, 565, W) && !is(&short, &wide, 470, 565));
+    // its number is there also when the name is cut
+    let mut next = wide.clone();
+    if let Body::Device(d) = &mut next.body {
+        d.bank = 3;
+    }
+    assert!(!is(&next, &wide, 470, 565));
+}
+
+#[test]
+fn an_empty_place_is_only_ground() {
+    let c = draw(&bank("Filter"));
+    assert!((5 * COLUMN..6 * COLUMN).all(|x| (38..137).all(|y| c.get(x, y) == GROUND)));
+}
+
 #[test]
 fn odd_values_do_not_stop_it() {
     for at in [f64::NAN, f64::INFINITY, -1., 2.] {
@@ -251,7 +292,9 @@ fn pages() {
         ("device-none", device(0, "")),
         ("note", View { note: Some("LIGHTS OFF: PLUG IN ITS POWER SUPPLY"), ..device(8, "Cutoff") }),
         ("rack", rack("Chain 12")),
-        ("eq", eq()),
+        ("bank", bank("Filter")),
+        ("bank-long", bank(LONG)),
+        ("bank-follows", follows(bank("Oscillator A"))),
         ("rack-long", rack(LONG)),
         ("alone", alone("A-Reverb")),
         ("alone-long", alone(LONG)),
