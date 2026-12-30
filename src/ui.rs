@@ -92,8 +92,8 @@ pub struct DeviceView {
     pub picked: Option<usize>,
     pub bank: usize,
     pub banks: usize,
-    /// There is no device. False while we wait for Live's answer.
-    pub none: bool,
+    /// Why there is no device. None while we wait for Live's answer.
+    pub none: Option<&'static str>,
     pub locked: bool,
     pub knobs: Vec<Knob>,
     pub tracks: Vec<Name>,
@@ -138,19 +138,35 @@ enum What {
     Param { track: usize, device: usize, index: usize },
 }
 
+/// What a button turns on and off.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Switch {
+    Mute(usize),
+    Solo(usize),
+    Metronome,
+    SessionRecord,
+    RecordMode,
+}
+
 /// Which device the Device page shows.
 #[derive(Clone, Debug, PartialEq)]
 enum Target {
     /// The one that is selected on the Push 3.
     Follow,
-    /// This one. Live knows it only by its place, so the names say if another one came there.
+    /// This one. Live knows it only by its place, so the names up to there say if another one came there.
     Locked {
         track: usize,
-        track_name: String,
+        tracks: Vec<String>,
         device: usize,
-        /// None until Live said it.
-        name: Option<String>,
+        /// None until Live said them.
+        devices: Option<Vec<String>>,
     },
+}
+
+/// Is it still the one at this place? Two can have the same name: one more in doubt is let go, for a knob must never turn
+/// the wrong one. A place that was empty can be filled.
+fn same(old: &[String], new: &[String], at: usize) -> bool {
+    old.get(..=at).is_none_or(|old_ones| new.len() >= old.len() && new.get(..=at) == Some(old_ones))
 }
 
 /// The device on the knobs.
@@ -161,8 +177,8 @@ struct Shown {
     /// Without "Device On".
     params: Vec<Param>,
     bank: usize,
-    /// Live said that no device is selected.
-    none: bool,
+    /// Live said that there is none, and why.
+    none: Option<&'static str>,
 }
 
 impl Shown {
@@ -174,7 +190,7 @@ impl Shown {
     fn put(&mut self, at: (usize, usize, String), params: Vec<Param>) -> bool {
         let new = self.at.as_ref() != Some(&at);
         self.at = Some(at);
-        self.none = false;
+        self.none = None;
         self.params = params.into_iter().filter(|p| p.index != 0).collect();
         self.bank = if new { 0 } else { self.bank.min(self.banks().saturating_sub(1)) };
         new
@@ -184,7 +200,10 @@ impl Shown {
 /// A question that Live did not answer yet.
 #[derive(Clone, Copy, PartialEq)]
 enum Ask {
-    Turn(What),
+    /// And the value that went out.
+    Turn(What, f64),
+    /// And if it shall be on.
+    Switch(Switch, bool),
     /// The devices of a track.
     List(usize),
     /// The values of a device: track, device.
@@ -372,7 +391,7 @@ impl Ui {
             Heard::Up | Heard::Lost => self.away(),
             Heard::Answer { id, data } => {
                 if let Some(i) = self.asked.iter().position(|a| a.0 == id) {
-                    let (_, ask) = self.asked.swap_remove(i);
+                    let (_, ask) = self.asked.remove(i);
                     self.answer(ask, data);
                 }
             }
@@ -388,23 +407,28 @@ impl Ui {
                     if self.kept.knobs >= self.modes().len() {
                         self.kept.knobs = VOLUME; // that send is gone
                     }
-                    if let Target::Locked { track, track_name, .. } = &self.target
-                        && self.set.tracks.get(*track).is_none_or(|t| t.name != *track_name)
-                    {
-                        self.aim(Target::Follow);
+                    let names: Vec<_> = self.set.tracks.iter().map(|t| t.name.clone()).collect();
+                    match &mut self.target {
+                        Target::Locked { track, tracks, .. } if same(tracks, &names, *track) => *tracks = names,
+                        Target::Locked { .. } => self.aim(Target::Follow),
+                        Target::Follow => {}
                     }
+                    self.switch_again();
                 }
                 "device" if self.target == Target::Follow => match model::selected(&data) {
-                    Some(s) => {
+                    Ok(s) => {
                         self.set.selected = Some(s.track);
                         self.show((s.track, s.device, s.name), s.params);
                     }
-                    None => {
+                    Err(why) => {
                         self.show_nothing();
-                        self.shown.none = true;
+                        self.shown.none = Some(why);
                     }
                 },
-                "transport" => self.set.transport = model::transport(&data),
+                "transport" => {
+                    self.set.transport = model::transport(&data);
+                    self.switch_again();
+                }
                 _ => {}
             },
             Heard::Nothing => {}
@@ -412,25 +436,26 @@ impl Ui {
     }
 
     fn answer(&mut self, ask: Ask, data: Result<Value, Refused>) {
-        if let Ask::Turn(what) = ask {
+        if let Ask::Turn(what, _) = ask {
             self.turns.answered(what);
         }
         let on = match ask {
-            Ask::Turn(What::Param { track, device, .. }) | Ask::Values(track, device) => Some((track, Some(device))),
+            Ask::Turn(What::Param { track, device, .. }, _) | Ask::Values(track, device) => Some((track, Some(device))),
             Ask::List(track) => Some((track, None)),
-            Ask::Turn(_) => None,
+            Ask::Turn(..) | Ask::Switch(..) => None,
         };
         let mine = match &self.target {
             Target::Locked { track, device, .. } => on.is_some_and(|(t, d)| t == *track && d.is_none_or(|d| d == *device)),
             Target::Follow => false,
         };
         match (ask, data) {
+            (Ask::Switch(what, on), Err(_)) => self.set_switch(what, !on),
             (_, Err(no)) => {
                 if mine && matches!(no.code.as_str(), "bad_track" | "bad_device") {
                     self.aim(Target::Follow);
                 }
             }
-            (Ask::Turn(What::Param { track, device, .. }), Ok(v)) => {
+            (Ask::Turn(What::Param { track, device, .. }, _), Ok(v)) => {
                 // Live's words for the new value
                 if self.shown.at.as_ref().is_some_and(|a| (a.0, a.1) == (track, device))
                     && let Some(new) = model::param(&v)
@@ -439,26 +464,33 @@ impl Ui {
                     *old = new;
                 }
             }
-            (Ask::Turn(_), Ok(_)) => {}
+            // the next word of Live about it can be 2 s away, and the hand goes on from here
+            (Ask::Turn(what, v), Ok(_)) => self.took(what, v),
             (Ask::List(track), Ok(v)) if self.track() == Some(track) => {
                 let names = model::devices(&v);
-                if let Target::Locked { device, name: Some(name), .. } = &self.target
-                    && names.get(*device) != Some(name)
-                {
-                    self.aim(Target::Follow);
+                match &mut self.target {
+                    Target::Locked { device, devices, .. } => {
+                        if devices.as_ref().is_none_or(|old| same(old, &names, *device)) {
+                            *devices = Some(names.clone());
+                        } else {
+                            self.aim(Target::Follow);
+                        }
+                    }
+                    Target::Follow => {}
                 }
                 self.devices = Some((track, names));
             }
             (Ask::Values(track, device), Ok(v)) if mine => {
                 let (new, params) = model::params(&v);
-                if let Target::Locked { name, .. } = &mut self.target
-                    && *name.get_or_insert_with(|| new.clone()) == new
+                if let Target::Locked { devices: Some(names), .. } = &self.target
+                    && names.get(device) == Some(&new)
                 {
                     self.show((track, device, new), params);
                 } else {
                     self.aim(Target::Follow);
                 }
             }
+            (Ask::Switch(..), Ok(_)) => {}
             (Ask::List(_) | Ask::Values(..), Ok(_)) => {} // late: we show something else now
         }
     }
@@ -513,9 +545,11 @@ impl Ui {
         }
     }
 
-    fn lock(&mut self, track: usize, device: usize, name: Option<String>) {
-        if let Some(t) = self.set.tracks.get(track) {
-            self.aim(Target::Locked { track, track_name: t.name.clone(), device, name });
+    fn lock(&mut self, track: usize, device: usize) {
+        if track < self.set.tracks.len() {
+            let tracks = self.set.tracks.iter().map(|t| t.name.clone()).collect();
+            let devices = self.devices.as_ref().filter(|d| d.0 == track).map(|d| d.1.clone());
+            self.aim(Target::Locked { track, tracks, device, devices });
         }
     }
 
@@ -531,7 +565,6 @@ impl Ui {
             return;
         }
         let shift = self.held.shift;
-        let now = &self.set.transport;
         match i {
             Input::Pad { track, row } => self.pad(self.kept.track + usize::from(track), self.kept.scene + usize::from(row)),
             Input::Scene(row) => {
@@ -552,18 +585,11 @@ impl Ui {
             }
             Input::Play => self.ask("transport", "play_toggle", json!({})),
             Input::Record if shift => {
-                let on = !now.record_mode;
-                self.ask("transport", "set", json!({"record_mode": on}));
+                self.switch(Switch::RecordMode);
             }
-            Input::Record => {
-                let on = !now.session_record;
-                self.ask("transport", "set", json!({"session_record": on}));
-            }
+            Input::Record => self.switch(Switch::SessionRecord),
             Input::Undo => self.ask("transport", if shift { "redo" } else { "undo" }, json!({})),
-            Input::Metronome => {
-                let on = !now.metronome;
-                self.ask("transport", "set", json!({"metronome": on}));
-            }
+            Input::Metronome => self.switch(Switch::Metronome),
             Input::Tap => self.ask("transport", "tap_tempo", json!({})),
             Input::Tempo(steps) => {
                 if let Some(p) = self.param(What::Tempo) {
@@ -588,7 +614,12 @@ impl Ui {
             Input::Lower(n) => self.lower(self.kept.track + usize::from(n)),
             Input::Mix => self.kept.page = Page::Mix,
             Input::Device => {
-                self.kept.page = Page::Device;
+                if self.kept.page != Page::Device {
+                    self.kept.page = Page::Device;
+                    // another device can be in its place by now: no knob before Live said it. The bank stays
+                    self.shown.params.clear();
+                    self.valued = None;
+                }
                 if shift && self.target != Target::Follow {
                     self.aim(Target::Follow);
                 }
@@ -622,8 +653,8 @@ impl Ui {
             }
             Page::Device => {
                 let (first, names) = self.row();
-                if let (Some(track), Some(name)) = (self.track(), names.get(n).cloned()) {
-                    self.lock(track, first + n, Some(name));
+                if let Some(track) = self.track().filter(|_| n < names.len()) {
+                    self.lock(track, first + n);
                 }
             }
         }
@@ -631,17 +662,77 @@ impl Ui {
 
     /// Mute and solo while their button is held, else picks the track.
     fn lower(&mut self, track: usize) {
-        let Some(t) = self.set.tracks.get(track) else {
+        if self.held.mute {
+            self.switch(Switch::Mute(track));
+        } else if self.held.solo {
+            self.switch(Switch::Solo(track));
+        } else {
+            self.lock(track, 0);
+        }
+    }
+
+    /// None: not there.
+    fn state(&mut self, what: Switch) -> Option<&mut bool> {
+        let now = &mut self.set.transport;
+        Some(match what {
+            Switch::Mute(t) => &mut self.set.tracks.get_mut(t)?.mute,
+            Switch::Solo(t) => &mut self.set.tracks.get_mut(t)?.solo,
+            Switch::Metronome => &mut now.metronome,
+            Switch::SessionRecord => &mut now.session_record,
+            Switch::RecordMode => &mut now.record_mode,
+        })
+    }
+
+    fn set_switch(&mut self, what: Switch, on: bool) {
+        if let Some(state) = self.state(what) {
+            *state = on;
+        }
+    }
+
+    /// Counts at once, so that a second press takes it back.
+    fn switch(&mut self, what: Switch) {
+        let Some(state) = self.state(what) else {
             return;
         };
-        if self.held.mute {
-            let on = !t.mute;
-            self.ask("track", "set", json!({"track": track, "mute": on}));
-        } else if self.held.solo {
-            let on = !t.solo;
-            self.ask("track", "set", json!({"track": track, "solo": on}));
-        } else {
-            self.lock(track, 0, None);
+        *state = !*state;
+        let on = *state;
+        let (ns, more) = match what {
+            Switch::Mute(track) => ("track", json!({"track": track, "mute": on})),
+            Switch::Solo(track) => ("track", json!({"track": track, "solo": on})),
+            Switch::Metronome => ("transport", json!({"metronome": on})),
+            Switch::SessionRecord => ("transport", json!({"session_record": on})),
+            Switch::RecordMode => ("transport", json!({"record_mode": on})),
+        };
+        let id = self.script.ask(ns, "set", more);
+        self.asked.push((id, Ask::Switch(what, on)));
+    }
+
+    /// Live said something that can be from before it had our presses.
+    fn switch_again(&mut self) {
+        let open: Vec<_> = self.asked.iter().map(|a| a.1).collect();
+        for ask in open {
+            if let Ask::Switch(what, on) = ask {
+                self.set_switch(what, on);
+            }
+        }
+    }
+
+    /// Live has this value now.
+    fn took(&mut self, what: What, v: f64) {
+        let p = match what {
+            What::Tempo => {
+                self.set.transport.tempo = v;
+                return;
+            }
+            What::Master => self.set.master.as_mut().and_then(|m| m.volume.as_mut()),
+            What::Volume(t) => self.set.tracks.get_mut(t).and_then(|t| t.volume.as_mut()),
+            What::Pan(t) => self.set.tracks.get_mut(t).and_then(|t| t.pan.as_mut()),
+            What::Send(t, i) => self.set.tracks.get_mut(t).and_then(|t| t.sends.iter_mut().find(|s| s.index == i)),
+            What::Param { .. } => None, // that answer has all of it
+        };
+        if let Some(p) = p {
+            p.v = v;
+            p.text = words(what, v).unwrap_or_else(|| p.text.clone());
         }
     }
 
@@ -719,7 +810,7 @@ impl Ui {
                 self.script.ask("device", "set_param", more)
             }
         };
-        self.asked.push((id, Ask::Turn(what)));
+        self.asked.push((id, Ask::Turn(what, v)));
     }
 
     /// The Device page asks for what no topic tells: names of devices, and the values of a locked one.
@@ -761,7 +852,7 @@ impl Ui {
                 self.poll();
             }
             for (what, v) in self.turns.send(self.now) {
-                self.asked.retain(|a| a.1 != Ask::Turn(what)); // an answer that is late must not count for this one
+                self.asked.retain(|a| !matches!(a.1, Ask::Turn(w, _) if w == what)); // an answer that is late must not count for this one
                 self.send(what, v);
             }
         }
@@ -841,7 +932,7 @@ impl Ui {
             picked,
             bank: self.shown.bank,
             banks: self.shown.banks(),
-            none: self.shown.none || (listed && self.target != Target::Follow && picked.is_none()),
+            none: self.shown.none.or((listed && self.target != Target::Follow && picked.is_none()).then_some(model::NO_DEVICE)),
             locked: self.target != Target::Follow,
             knobs: (0..EIGHT).map_while(|n| self.knob(self.knob_of(n)?)).collect(),
             tracks: self.names(),

@@ -33,7 +33,7 @@ fn device(knobs: usize, text: &str) -> View {
         picked: (knobs > 0).then_some(1),
         bank: 0,
         banks: knobs.div_ceil(8) * 3,
-        none: knobs == 0,
+        none: (knobs == 0).then_some("NOT HERE: RETURN OR MASTER"),
         locked: knobs > 1,
         knobs: (0..knobs).map(knob).collect(),
         tracks: (0..4).map(|i| name("3-Audio", i)).collect(),

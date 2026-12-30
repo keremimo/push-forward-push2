@@ -135,7 +135,7 @@ dependencies = [
 [[package]]
 name = "push-app"
 version = "0.1.0"
-source = "git+https://github.com/keremimo/push-forward?rev=1101cf9725a165e798edbeb75809181f8b321e3b#1101cf9725a165e798edbeb75809181f8b321e3b"
+source = "git+https://github.com/keremimo/push-forward?rev=0d2c6cc5674c2129d1591c312eec59350092ac90#0d2c6cc5674c2129d1591c312eec59350092ac90"
 dependencies = [
  "push-draw",
  "push-midi",
@@ -145,7 +145,7 @@ dependencies = [
 [[package]]
 name = "push-draw"
 version = "0.1.0"
-source = "git+https://github.com/keremimo/push-forward?rev=1101cf9725a165e798edbeb75809181f8b321e3b#1101cf9725a165e798edbeb75809181f8b321e3b"
+source = "git+https://github.com/keremimo/push-forward?rev=0d2c6cc5674c2129d1591c312eec59350092ac90#0d2c6cc5674c2129d1591c312eec59350092ac90"
 dependencies = [
  "push-shm",
 ]
@@ -153,12 +153,12 @@ dependencies = [
 [[package]]
 name = "push-map"
 version = "0.1.0"
-source = "git+https://github.com/keremimo/push-forward?rev=1101cf9725a165e798edbeb75809181f8b321e3b#1101cf9725a165e798edbeb75809181f8b321e3b"
+source = "git+https://github.com/keremimo/push-forward?rev=0d2c6cc5674c2129d1591c312eec59350092ac90#0d2c6cc5674c2129d1591c312eec59350092ac90"
 
 [[package]]
 name = "push-midi"
 version = "0.1.0"
-source = "git+https://github.com/keremimo/push-forward?rev=1101cf9725a165e798edbeb75809181f8b321e3b#1101cf9725a165e798edbeb75809181f8b321e3b"
+source = "git+https://github.com/keremimo/push-forward?rev=0d2c6cc5674c2129d1591c312eec59350092ac90#0d2c6cc5674c2129d1591c312eec59350092ac90"
 dependencies = [
  "push-map",
  "rustix",
@@ -167,7 +167,7 @@ dependencies = [
 [[package]]
 name = "push-screen"
 version = "0.1.0"
-source = "git+https://github.com/keremimo/push-forward?rev=1101cf9725a165e798edbeb75809181f8b321e3b#1101cf9725a165e798edbeb75809181f8b321e3b"
+source = "git+https://github.com/keremimo/push-forward?rev=0d2c6cc5674c2129d1591c312eec59350092ac90#0d2c6cc5674c2129d1591c312eec59350092ac90"
 dependencies = [
  "push-draw",
  "push-shm",
@@ -177,7 +177,7 @@ dependencies = [
 [[package]]
 name = "push-shm"
 version = "0.1.0"
-source = "git+https://github.com/keremimo/push-forward?rev=1101cf9725a165e798edbeb75809181f8b321e3b#1101cf9725a165e798edbeb75809181f8b321e3b"
+source = "git+https://github.com/keremimo/push-forward?rev=0d2c6cc5674c2129d1591c312eec59350092ac90#0d2c6cc5674c2129d1591c312eec59350092ac90"
 
 [[package]]
 name = "push2"

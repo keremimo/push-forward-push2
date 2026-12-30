@@ -58,7 +58,8 @@ Press **Device**. The 8 knobs turn 8 parameters of a device. **Page** left and r
 | Lock the first device of another track | The button below the name of the track |
 | Follow the Push 3 again | **Shift + Device** |
 
-The lock ends by itself when the device or its track is moved, renamed or deleted, and when Live restarts.
+The lock ends by itself when the device or its track is moved, renamed or deleted, and when Live restarts. It also ends
+when you delete or move something in front of it. So a knob does not turn the wrong device.
 
 ## On both pages
 
@@ -88,6 +89,7 @@ You can plug in the power supply at any time. The lights get bright a few second
 ## What it does not do
 
 - It plays no notes, and it has no step sequencer and no browser.
+- It shows no device inside a rack, on a return track or on the master. The screen says `NOT HERE`.
 - It makes no new clips. An empty pad does nothing.
 - It shows the first 24 tracks and 40 scenes. If the Set has more, the screen says `MORE IN LIVE`.
 - The touch strip and the swing knob do nothing.

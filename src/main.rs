@@ -85,8 +85,8 @@ fn main() {
     thread::spawn(move || {
         live::run(at.live, &sender, LIVE_PAUSE, |m| {
             match &m {
-                LiveMsg::Up(v) => eprintln!("live: PushHack {v}"),
-                LiveMsg::Lost => eprintln!("live: gone"),
+                LiveMsg::Up(v) => push2::log(format_args!("live: PushHack {v}")),
+                LiveMsg::Lost => push2::log(format_args!("live: gone")),
                 LiveMsg::Line(_) => {}
             }
             t.send(News::Live(m)).is_ok()
@@ -103,7 +103,7 @@ fn main() {
     let lamps = match push_midi::Out::open(&settled, "Push 2 Out") {
         Ok(out) => Some(out),
         Err(e) => {
-            eprintln!("no lights: {e}");
+            push2::log(format_args!("no lights: {e}"));
             None
         }
     };
@@ -135,7 +135,7 @@ fn ends(tx: Sender<News>) {
     use signal_hook::consts::{SIGINT, SIGTERM};
     match signal_hook::iterator::Signals::new([SIGINT, SIGTERM]) {
         Ok(mut signals) => _ = thread::spawn(move || signals.forever().try_for_each(|_| tx.send(News::End))),
-        Err(e) => eprintln!("signals: {e}"),
+        Err(e) => push2::log(format_args!("signals: {e}")),
     }
 }
 
@@ -150,7 +150,7 @@ fn keep(folder: &Path, values: &Receiver<Value>) {
             v = newer;
         }
         if let Err(e) = store::save(folder, &v) {
-            eprintln!("settings: {}: {e}", folder.display());
+            push2::log(format_args!("settings: {}: {e}", folder.display()));
         }
         thread::sleep(SAVE_PAUSE);
     }
@@ -254,9 +254,10 @@ impl Program {
             News::Input(ear, i) if ear == self.ears => self.tell(Msg::Input(i)),
             News::Listens(ear) if ear == self.ears => self.ask_power(),
             News::Power(ear, p) if ear == self.ears => {
-                if self.power != p {
-                    self.power = p;
-                    self.limit();
+                self.power = p;
+                self.limit(); // each time: right after a plug it can be lost
+                if p == Power::Own {
+                    self.plug.own_power();
                 }
                 self.tell(Msg::Power(p));
             }
@@ -278,17 +279,21 @@ impl Program {
         match change {
             Change::None => {}
             Change::Plugged => {
-                eprintln!("Push 2: here");
+                push2::log(format_args!("Push 2: here"));
                 (self.port, self.lit) = (port, None);
                 self.ears += 1;
-                self.ear =
-                    Ear::new(self.ears, self.settled.clone(), self.tx.clone()).inspect_err(|e| eprintln!("no buttons: {e}")).ok();
+                self.ear = Ear::new(self.ears, self.settled.clone(), self.tx.clone())
+                    .inspect_err(|e| push2::log(format_args!("no buttons: {e}")))
+                    .ok();
                 self.power = Power::Usb; // until it says more. First the limits, then the lights
+                if let Err(e) = self.connect() {
+                    push2::log(format_args!("no lights yet: {e}"));
+                }
                 self.limit();
                 self.tell(Msg::Plugged);
             }
             Change::Unplugged => {
-                eprintln!("Push 2: gone");
+                push2::log(format_args!("Push 2: gone"));
                 (self.port, self.ear, self.view) = (None, None, None);
                 self.tell(Msg::Unplugged);
             }
@@ -318,8 +323,17 @@ impl Program {
         limits(self.power).iter().for_each(|m| self.sysex(m));
     }
 
+    /// Nobody else uses its port: without this, nothing that we send arrives.
+    fn connect(&self) -> std::io::Result<()> {
+        match (self.port, &self.lamps) {
+            (Some(to), Some(lamps)) => lamps.connect(to),
+            _ => Ok(()),
+        }
+    }
+
     fn ask_power(&mut self) {
         self.asked = Instant::now();
+        let _ = self.connect(); // again if it failed. It costs nothing if we are
         self.sysex(&ASK);
     }
 
@@ -348,13 +362,12 @@ impl Program {
         let (Some(to), Some(lamps)) = (self.port, &self.lamps) else {
             return;
         };
-        for l in want.since(self.lit.as_ref()) {
-            let _ = match l {
-                Light::Pad(note, v) => lamps.note(to, 0, note, v),
-                Light::Button(cc, v) => lamps.cc(to, 0, cc, v.into()),
-            };
-        }
-        self.lit = Some(want);
+        let sent = want.since(self.lit.as_ref()).try_for_each(|l| match l {
+            Light::Pad(note, v) => lamps.note(to, 0, note, v),
+            Light::Button(cc, v) => lamps.cc(to, 0, cc, v.into()),
+        });
+        // else all of them again at the next tick
+        self.lit = sent.is_ok().then_some(want);
     }
 
     fn end(mut self) {

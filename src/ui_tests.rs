@@ -465,7 +465,8 @@ fn lower_buttons_mute_solo_or_pick() {
     assert_eq!(b.press(Input::Lower(2)), [] as [Value; 0]);
     let picked: Vec<_> = mix(&b).columns.iter().map(|c| c.track.picked).collect();
     assert_eq!(picked, [false, false, true, false, false, false, false, false]);
-    assert!(mix(&b).columns[1].track.mute);
+    let muted: Vec<_> = mix(&b).columns.iter().map(|c| c.track.mute).collect();
+    assert_eq!(muted[..3], [false, false, true]); // at once
     b.set(2, 1);
     b.press(Input::Mute(true));
     assert_eq!(b.press(Input::Lower(5)), [] as [Value; 0]);
@@ -611,7 +612,7 @@ fn banks_have_eight_and_end() {
 #[test]
 fn an_upper_button_locks_a_device() {
     let (mut b, id) = Bench::locked();
-    assert!(page(&b).knobs.is_empty() && !page(&b).none); // not those of the other device
+    assert!(page(&b).knobs.is_empty() && page(&b).none.is_none()); // not those of the other device
     assert_eq!(b.press(Input::Knob { n: 0, steps: 2 }), [] as [Value; 0]);
     b.answer(id, device(0, 1, "EQ Eight", 5));
     let p = page(&b);
@@ -656,7 +657,7 @@ fn a_lower_button_locks_the_first_device_of_a_track() {
     let list = Bench::asked(&b.all(Msg::Input(Input::Lower(4))), "list");
     b.answer(list[0], names(&[]));
     assert!(Bench::asked(&b.wait_all(600), "params").is_empty());
-    assert_eq!((page(&b).knobs.len(), page(&b).picked, page(&b).locked, page(&b).none), (0, None, true, true));
+    assert_eq!((page(&b).knobs.len(), page(&b).picked, page(&b).locked, page(&b).none), (0, None, true, Some("NO DEVICE")));
 }
 
 #[test]
@@ -673,9 +674,17 @@ fn shift_and_device_follow_again() {
 #[test]
 fn no_device() {
     let mut b = Bench::following();
-    assert!(!page(&b).none);
+    assert!(page(&b).none.is_none());
+    for (what, name, say) in [
+        (json!(0), "", "NO DEVICE"),
+        (json!(0), "Simpler", "NOT HERE: IN A RACK"),
+        (json!("return:0"), "Reverb", "NOT HERE: RETURN OR MASTER"),
+        (json!("master"), "", "NO DEVICE"),
+    ] {
+        b.topic("device", json!({"track": what, "device": -1, "name": name}));
+        assert_eq!(page(&b).none, Some(say));
+    }
     b.topic("device", json!({"track": 0, "device": -1}));
-    assert!(page(&b).none);
     assert_eq!((page(&b).knobs.len(), page(&b).picked, page(&b).banks), (0, None, 0));
     assert_eq!(b.press(Input::Knob { n: 0, steps: 1 }), [] as [Value; 0]);
 }
@@ -703,6 +712,24 @@ fn a_locked_device_that_is_gone_is_let_go() {
         b.topic("tracks", v);
     });
     let_go("fewer tracks", &|b, _| drop(b.topic("tracks", tracks(0, 0))));
+    let list = |b: &mut Bench, first: &[&str], then: &[&str]| {
+        let id = Bench::asked(&b.wait_all(1000), "list")[0];
+        b.answer(id, names(first));
+        let id = Bench::asked(&b.wait_all(1000), "list")[0];
+        b.answer(id, names(then));
+    };
+    // Live knows devices only by their place: with twins, only the length and the order say it
+    let_go("deleted, and a twin came up", &|b, _| list(b, &["Serum 2", "EQ Eight", "EQ Eight"], &["Serum 2", "EQ Eight"]));
+    let_go("another order in front of it", &|b, _| {
+        list(b, &["Serum 2", "EQ Eight", "EQ Eight"], &["Reverb", "EQ Eight", "EQ Eight"])
+    });
+    let_go("its track is deleted, and a twin came up", &|b, _| {
+        let mut v = tracks(12, 2);
+        v["tracks"][1]["name"] = "1-Track".into();
+        b.topic("tracks", v.clone());
+        v["tracks"].as_array_mut().unwrap().remove(0);
+        b.topic("tracks", v);
+    });
     let_go("the list has another name", &|b, _| {
         let id = Bench::asked(&b.wait_all(1000), "list")[0];
         b.answer(id, names(&["Serum 2", "Reverb"]));
@@ -772,4 +799,90 @@ fn the_screen_says_why_the_lights_are_off() {
     assert!(b.view.as_ref().unwrap().note.is_some());
     b.on(Msg::Dark(false));
     assert_eq!(b.view.as_ref().unwrap().note, None);
+}
+
+/// Live's topic of the tracks is up to 2 s old, longer than the hand's pause.
+#[test]
+fn a_knob_goes_on_from_the_value_that_live_took() {
+    let mut b = Bench::ready();
+    let turn = |b: &mut Bench, i: Input| {
+        b.on(Msg::Input(i));
+        b.wait_all(1000)
+    };
+    for (i, key, first, second) in [
+        (Input::Knob { n: 0, steps: 20 }, "volume", 0.95, 1.0),
+        (Input::Master(20), "volume", 0.6, 0.7),
+        (Input::Tempo(3), "v", 123., 126.),
+    ] {
+        let sent = b.all(Msg::Input(i));
+        assert_eq!(sent[0].1[key], first);
+        b.answer(sent[0].0, json!({"changed": ["volume"]}));
+        turn(&mut b, Input::Shift(false));
+        let sent = b.all(Msg::Input(i));
+        assert_eq!(sent[0].1[key], second, "{i:?}");
+        b.answer(sent[0].0, json!({"changed": ["volume"]}));
+    }
+    let words = &mix(&b).columns[0].knob.as_ref().unwrap().text;
+    assert_eq!(words, "6.0 dB");
+}
+
+#[test]
+fn a_value_that_live_refused_is_not_kept() {
+    let mut b = Bench::ready();
+    let sent = b.all(Msg::Input(Input::Knob { n: 0, steps: 20 }));
+    b.live(error(sent[0].0, "bad_track"));
+    b.wait(1000);
+    assert_eq!(mix(&b).columns[0].knob.as_ref().unwrap().text, "live says");
+}
+
+#[test]
+fn two_fast_presses_are_on_and_off() {
+    let mut b = Bench::ready();
+    b.press(Input::Mute(true));
+    let on = b.all(Msg::Input(Input::Lower(0)));
+    assert!(mix(&b).columns[0].track.mute); // shown before Live says it
+    let off = b.all(Msg::Input(Input::Lower(0)));
+    assert_eq!((&on[0].1["mute"], &off[0].1["mute"]), (&json!(true), &json!(false)));
+    // what Live said before it had the press does not count
+    let on = b.all(Msg::Input(Input::Lower(0)));
+    b.topic("tracks", tracks(12, 2));
+    assert!(mix(&b).columns[0].track.mute);
+    b.answer(on[0].0, json!({"changed": ["mute"]}));
+    b.topic("tracks", tracks(12, 2));
+    assert!(!mix(&b).columns[0].track.mute);
+    b.press(Input::Mute(false));
+    b.press(Input::Solo(true));
+    assert_eq!(b.press(Input::Lower(1))[0]["solo"], true);
+    assert_eq!(b.press(Input::Lower(1))[0]["solo"], false);
+    for (i, key, first) in [(Input::Metronome, "metronome", false), (Input::Record, "session_record", true)] {
+        assert_eq!(b.press(i)[0][key], first);
+        assert_eq!(b.press(i)[0][key], !first);
+    }
+    b.press(Input::Shift(true));
+    assert_eq!(b.press(Input::Record)[0]["record_mode"], false);
+    assert_eq!(b.press(Input::Record)[0]["record_mode"], true);
+}
+
+#[test]
+fn a_press_that_live_refused_is_taken_back() {
+    let mut b = Bench::ready();
+    b.press(Input::Mute(true));
+    let on = b.all(Msg::Input(Input::Lower(0)));
+    b.live(error(on[0].0, "bad_track"));
+    assert!(!mix(&b).columns[0].track.mute);
+}
+
+/// Much can happen to a device while the Mix page is there.
+#[test]
+fn back_on_the_device_page_knobs_wait_for_live() {
+    let (mut b, id) = Bench::locked();
+    b.answer(id, device(0, 1, "EQ Eight", 20));
+    b.press(Input::Page(Dir::Right));
+    b.press(Input::Mix);
+    b.wait(100);
+    let asked = b.all(Msg::Input(Input::Device));
+    assert!(page(&b).knobs.is_empty() && page(&b).locked);
+    assert!(b.press(Input::Knob { n: 0, steps: 2 }).is_empty());
+    b.answer(Bench::asked(&asked, "params")[0], device(0, 1, "EQ Eight", 20));
+    assert_eq!((page(&b).knobs.len(), page(&b).bank), (8, 1));
 }

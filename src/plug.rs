@@ -4,8 +4,9 @@ use std::io;
 use std::path::PathBuf;
 use std::time::Duration;
 
-/// Back after so short a time: it fell off USB, nobody pulled it out. Too many lights do that.
-const DROP: Duration = Duration::from_millis(1500);
+/// Back after so short a time: it fell off USB, nobody pulled it out. Too many lights do that. Its MIDI port and its
+/// screen come back a moment later, and we look only once a second.
+const DROP: Duration = Duration::from_secs(5);
 /// Two drops in this time: no lights for a while, else it goes on for ever.
 const NEAR: Duration = Duration::from_secs(30);
 const DARK: Duration = Duration::from_secs(60);
@@ -58,7 +59,7 @@ impl<S> Plug<S> {
             Err(e) => {
                 let e = e.to_string();
                 if e != self.said {
-                    eprintln!("screen of the Push 2: {e}");
+                    crate::log(format_args!("screen of the Push 2: {e}"));
                     self.said = e;
                 }
                 Change::None
@@ -70,13 +71,19 @@ impl<S> Plug<S> {
         if self.gone.take().is_none_or(|at| now > at + DROP) {
             return;
         }
-        if self.dropped.replace(now).is_some_and(|last| now <= last + NEAR) {
+        let near = self.dropped.replace(now).is_some_and(|last| now <= last + NEAR);
+        if near || self.dark(now) {
             self.dark = Some(now + DARK);
         }
     }
 
     pub fn screen(&self) -> Option<&S> {
         self.there.as_ref().map(|t| &t.1)
+    }
+
+    /// The power supply is in: no reason for the dark any more.
+    pub fn own_power(&mut self) {
+        (self.dropped, self.dark) = (None, None);
     }
 
     /// Its lights stay off: they took more than USB gives.
@@ -164,14 +171,50 @@ mod tests {
         assert!(p.dark(s(251)));
     }
 
+    /// USB, MIDI and the screen need their time.
+    #[test]
+    fn a_slow_return_is_a_drop_too() {
+        let mut p = Plug::default();
+        p.look(at(1), true, s(100), || Ok(1));
+        for (n, now) in [(2, 110), (3, 120)] {
+            assert_eq!(p.look(None, false, s(now), || Ok(1)), Change::Unplugged);
+            p.look(at(n), false, s(now + 2), || Ok(1));
+            assert_eq!(p.look(at(n), true, s(now + 4), || Ok(1)), Change::Plugged);
+        }
+        assert!(p.dark(s(125)));
+    }
+
+    #[test]
+    fn a_drop_in_the_dark_starts_the_minute_again() {
+        let mut p = Plug::default();
+        p.look(at(1), true, s(100), || Ok(1));
+        drop_at(&mut p, 2, 110);
+        drop_at(&mut p, 3, 120);
+        drop_at(&mut p, 4, 175);
+        assert!(p.dark(s(235)));
+        assert!(!p.dark(s(236)));
+    }
+
+    #[test]
+    fn its_own_power_ends_the_dark() {
+        let mut p = Plug::default();
+        p.look(at(1), true, s(100), || Ok(1));
+        drop_at(&mut p, 2, 110);
+        drop_at(&mut p, 3, 120);
+        p.own_power();
+        assert!(!p.dark(s(122)));
+        drop_at(&mut p, 4, 125); // the cable of the supply shakes: the count starts again
+        assert!(!p.dark(s(127)));
+    }
+
     #[test]
     fn pulled_out_by_hand_is_no_drop() {
         let mut p = Plug::default();
         for n in 0..5 {
-            p.look(at(n), true, s(u64::from(n) * 5), || Ok(1));
-            assert_eq!(p.look(None, false, s(u64::from(n) * 5 + 1), || Ok(1)), Change::Unplugged);
-            assert_eq!(p.look(None, false, s(u64::from(n) * 5 + 2), || Ok(1)), Change::None);
+            p.look(at(n), true, s(u64::from(n) * 7), || Ok(1));
+            assert_eq!(p.look(None, false, s(u64::from(n) * 7 + 1), || Ok(1)), Change::Unplugged);
+            assert_eq!(p.look(None, false, s(u64::from(n) * 7 + 2), || Ok(1)), Change::None);
         }
-        assert!(!p.dark(s(25)));
+        assert!(!p.dark(s(35)));
     }
 }

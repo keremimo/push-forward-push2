@@ -7,11 +7,11 @@ license = "MIT"
 publish = false
 
 [dependencies]
-push-app = { git = "https://github.com/keremimo/push-forward", rev = "1101cf9725a165e798edbeb75809181f8b321e3b" }
-push-draw = { git = "https://github.com/keremimo/push-forward", rev = "1101cf9725a165e798edbeb75809181f8b321e3b" }
-push-map = { git = "https://github.com/keremimo/push-forward", rev = "1101cf9725a165e798edbeb75809181f8b321e3b" }
-push-midi = { git = "https://github.com/keremimo/push-forward", rev = "1101cf9725a165e798edbeb75809181f8b321e3b" }
-push-screen = { git = "https://github.com/keremimo/push-forward", rev = "1101cf9725a165e798edbeb75809181f8b321e3b" }
+push-app = { git = "https://github.com/keremimo/push-forward", rev = "0d2c6cc5674c2129d1591c312eec59350092ac90" }
+push-draw = { git = "https://github.com/keremimo/push-forward", rev = "0d2c6cc5674c2129d1591c312eec59350092ac90" }
+push-map = { git = "https://github.com/keremimo/push-forward", rev = "0d2c6cc5674c2129d1591c312eec59350092ac90" }
+push-midi = { git = "https://github.com/keremimo/push-forward", rev = "0d2c6cc5674c2129d1591c312eec59350092ac90" }
+push-screen = { git = "https://github.com/keremimo/push-forward", rev = "0d2c6cc5674c2129d1591c312eec59350092ac90" }
 serde_json = { version = "1", default-features = false, features = ["std"] }
 signal-hook = { version = "0.3", default-features = false, features = ["iterator"] }
 

@@ -72,6 +72,8 @@ pub struct Selected {
     pub params: Vec<Param>,
 }
 
+pub const NO_DEVICE: &str = "NO DEVICE";
+
 fn list(v: &Value) -> &[Value] {
     v.as_array().map_or(&[], Vec::as_slice)
 }
@@ -165,12 +167,16 @@ pub fn transport(v: &Value) -> Transport {
     }
 }
 
-/// Topic `device`. None: no device, one inside a rack, or one on a return track or the master.
-pub fn selected(v: &Value) -> Option<Selected> {
+/// Topic `device`. Err: what to say in its place.
+pub fn selected(v: &Value) -> Result<Selected, &'static str> {
     let number = |v: &Value| usize::try_from(v.as_u64()?).ok();
-    let (track, device) = (number(&v["track"])?, number(&v["device"])?);
     let (name, params) = params(v);
-    Some(Selected { track, device, name, params })
+    match (number(&v["track"]), number(&v["device"])) {
+        (Some(track), Some(device)) => Ok(Selected { track, device, name, params }),
+        _ if name.is_empty() => Err(NO_DEVICE),
+        (Some(_), None) => Err("NOT HERE: IN A RACK"),
+        (None, _) => Err("NOT HERE: RETURN OR MASTER"),
+    }
 }
 
 /// Answer of `device.list`: their names.
@@ -322,12 +328,12 @@ mod tests {
         assert_eq!((s.track, s.device, s.name.as_str(), s.params.len()), (4, 1, "Serum 2", 1));
         let p = &s.params[0];
         assert_eq!((p.index, p.name.as_str(), p.text.as_str(), p.enabled), (3, "Cutoff", "1.2 kHz", false));
-        for none in [
-            json!({"track": 4, "device": -1}),
-            json!({"track": "return:0", "device": 0, "name": "Reverb", "params": []}),
-            json!({"track": "master", "device": 0, "name": "Limiter", "params": []}),
+        for (none, why) in [
+            (json!({"track": 4, "device": -1}), NO_DEVICE),
+            (json!({"track": 4, "device": -1, "name": "Simpler"}), "NOT HERE: IN A RACK"),
+            (json!({"track": "return:0", "device": 0, "name": "Reverb"}), "NOT HERE: RETURN OR MASTER"),
         ] {
-            assert_eq!(selected(&none), None, "{none}");
+            assert_eq!(selected(&none), Err(why), "{none}");
         }
     }
 
@@ -349,7 +355,7 @@ mod tests {
     fn odd_answers_give_something_empty() {
         for v in [Value::Null, json!([]), json!("x"), json!({"tracks": 3, "grid": [1, [2]], "params": [{}, 5]})] {
             assert_eq!(transport(&v), Transport::default());
-            assert_eq!(selected(&v), None);
+            assert_eq!(selected(&v), Err(NO_DEVICE));
             assert!(tracks(&v).0.is_empty() && tracks(&v).1.is_none());
             assert!(params(&v).1.is_empty());
             assert!(grid(&v).cells.iter().flatten().all(Option::is_none));

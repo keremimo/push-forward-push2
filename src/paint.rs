@@ -15,7 +15,6 @@ const LETTER: i32 = 7;
 const BIG: i32 = 2;
 /// The line that its letters stand on.
 const STATUS: i32 = 33;
-const NONE: &str = "NO DEVICE";
 
 const GROUND: Rgba = rgb(8, 10, 12);
 const RULE: Rgba = rgb(0x2a, 0x30, 0x36);
@@ -154,8 +153,8 @@ fn device(p: &mut Pen, d: &DeviceView) {
     if d.banks > 0 {
         p.left(4 * COLUMN + 6, STATUS, &format!("BANK {}/{}", d.bank + 1, d.banks), 15, DIM);
     }
-    if d.none {
-        text::draw_scaled(p.0, (W - text::width_scaled(NONE, BIG)) / 2, 92, BIG, NONE, DIM);
+    if let Some(none) = d.none {
+        text::draw_scaled(p.0, (W - text::width_scaled(none, BIG)) / 2, 92, BIG, none, DIM);
     }
     for (i, k) in d.knobs.iter().enumerate().take(8) {
         p.middle(center(i), 52, 1, &k.name, INK);
