@@ -322,9 +322,8 @@ the add-on goes down one step each time:
 After 10 minutes without a problem, one more switch-off alone changes nothing. The add-on never goes up again by itself.
 It starts again with normal light when:
 
-- you plug in the power supply of the Push 2. It takes a few seconds. If the supply was in already, it is not the reason, see
-  below. In "Hands off": pull out the USB cable too, as
-  above
+- you plug in the power supply of the Push 2. It takes a few seconds. If it was in already, that is no new start, see below. In
+  "Hands off": pull out the USB cable too, as above
 - you change **Lights** or **Screen** in Setup
 - the add-on starts again, for example with the Push 3.
 

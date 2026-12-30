@@ -1,11 +1,9 @@
 //! The main loop: it has the `Ui`, the lights and the screen.
 
-use crate::listen::{Ear, Notes};
-use push_app::live::{self, LiveMsg};
-use push_draw::{Canvas, encode, new_frame};
-use push_midi::{Addr, Settled};
-#[cfg(target_os = "linux")]
-pub use push_screen::{PUSH_2, Usb, usb_device};
+use crate::outside::Outside;
+use push_app::live::LiveMsg;
+use push_draw::{Canvas, FRAME_H, FRAME_W, encode, new_frame};
+use push_midi::Addr;
 use push2::keys::Input;
 use push2::lights::{Light, Lights};
 use push2::paint::paint;
@@ -14,25 +12,24 @@ use push2::plug::{Change, Plug};
 use push2::power::{ASK, Power, Setup, Stage, limits, live_or_user, modes, pads};
 use push2::ui::{Msg, Out, Ui};
 use push2::view::View;
-use push2::ways::{Hands, Pressure, Strip};
+use push2::ways::{Hands, Pressure, Sink, Strip};
 use serde_json::Value;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 const TICK: Duration = Duration::from_millis(25);
-/// Between two questions about its power: the supply can be plugged in at any time. And until the first answer.
+/// Between two questions about its power: its supply can be plugged in at any time.
 const POWER: Duration = Duration::from_secs(5);
-const FIRST: Duration = Duration::from_secs(1);
+/// Until the first answer, and with its own supply: if that is pulled out, there is too much light.
+const SOON: Duration = Duration::from_secs(1);
 
 pub enum News {
     /// USB, and its MIDI port.
     Seen(Option<PathBuf>, Option<Addr>),
     Live(LiveMsg),
-    /// The listener with this number is connected.
-    Listens(u64),
-    /// From this one.
+    /// With the number of the plug, so that what was on its way from the one before does not count.
     Input(u64, Input),
     Power(u64, Power),
     /// The kernel lost events, the end of a press can be among them.
@@ -40,82 +37,105 @@ pub enum News {
     End,
 }
 
-pub struct Program {
-    pub ui: Ui,
-    pub tx: Sender<News>,
-    pub settled: Arc<Settled>,
-    pub to_live: live::Sender,
-    pub save: Sender<Value>,
-    pub lamps: Option<push_midi::Out>,
+pub struct Program<O: Outside, S> {
+    ui: Ui,
+    outside: O,
+    save: Sender<Value>,
     /// What the pads play. The listener and the player have it too.
-    pub hands: Arc<Hands<Notes>>,
-    pub parts: Sender<Part>,
+    hands: Arc<Hands<S>>,
+    parts: Sender<Part>,
     /// What the Push 2 was told to send.
-    pub modes: (Pressure, Strip),
-    pub plug: Plug<Usb>,
-    /// Where the lights go.
-    pub port: Option<Addr>,
-    pub ear: Option<Ear>,
-    pub ears: u64,
+    modes: (Pressure, Strip),
+    plug: Plug<O::Screen>,
+    /// Counts the plugs.
+    plugs: u64,
+    /// The Push 2.
+    port: Option<Addr>,
     /// What shall be lit, and what the Push 2 shows. None: we do not know.
-    pub lights: Option<Lights>,
-    pub lit: Option<Lights>,
+    lights: Option<Lights>,
+    lit: Option<Lights>,
     /// Not drawn yet.
-    pub view: Option<View>,
-    pub power: Power,
-    pub asked: Instant,
-    pub stage: Stage,
+    view: Option<View>,
+    power: Power,
+    asked: Duration,
+    stage: Stage,
     /// What went wrong at the last plug, so that the log gets it once.
-    pub wrong: String,
-    pub setup: Setup,
-    pub canvas: Canvas,
-    pub start: Instant,
+    wrong: String,
+    setup: Setup,
+    canvas: Canvas,
 }
 
-impl Program {
+impl<O: Outside, S: Sink> Program<O, S> {
+    pub fn new(ui: Ui, outside: O, save: Sender<Value>, hands: Arc<Hands<S>>, parts: Sender<Part>) -> Self {
+        Self {
+            ui,
+            outside,
+            save,
+            hands,
+            parts,
+            modes: (Pressure::Off, Strip::Off),
+            plug: Plug::default(),
+            plugs: 0,
+            port: None,
+            lights: None,
+            lit: None,
+            view: None,
+            power: Power::Usb,
+            asked: Duration::ZERO,
+            stage: Stage::default(),
+            wrong: String::new(),
+            setup: Setup::default(),
+            canvas: Canvas::new(FRAME_W, FRAME_H),
+        }
+    }
+
     pub fn run(mut self, rx: &Receiver<News>) {
-        let mut tick = Instant::now();
+        let mut tick = self.outside.now();
         loop {
             // without a Push 2 there is nothing to do until news comes
             let news = if self.plug.screen().is_none() {
                 rx.recv().map_err(|_| RecvTimeoutError::Disconnected)
             } else {
-                rx.recv_timeout(tick.saturating_duration_since(Instant::now()))
+                rx.recv_timeout(tick.saturating_sub(self.outside.now()))
             };
             match news {
                 Ok(News::End) | Err(RecvTimeoutError::Disconnected) => return self.end(),
                 Ok(news) => self.hear(news),
                 Err(RecvTimeoutError::Timeout) => {}
             }
-            let now = Instant::now();
+            let now = self.outside.now();
             if now >= tick && self.plug.screen().is_some() {
                 tick = now + TICK;
-                self.tell(Msg::Tick);
-                self.show();
+                self.tick();
             }
         }
+    }
+
+    fn tick(&mut self) {
+        self.tell(Msg::Tick);
+        self.show();
     }
 
     fn hear(&mut self, news: News) {
         match news {
             News::Live(m) => self.tell(Msg::Live(m)),
-            News::Input(ear, i) if ear == self.ears => {
-                self.plug.input(i, self.start.elapsed());
+            News::Input(plug, i) if plug == self.plugs => {
+                self.plug.input(i, self.outside.now());
                 self.tell(Msg::Input(i));
             }
-            News::Listens(ear) if ear == self.ears => {
-                self.ask_power();
-                self.tell_setup();
-                self.tell_modes(); // again: right after a plug it can be lost
-            }
-            News::Power(ear, p) if ear == self.ears => {
+            News::Power(plug, p) if plug == self.plugs => {
+                let first = !self.plug.answered();
                 self.power = p;
                 self.plug.power(p);
                 self.stage();
                 self.limit(); // each time: right after a plug it can be lost
+                if first {
+                    self.tell_setup(); // these too
+                    self.tell_modes();
+                }
                 self.tell(Msg::Power(p));
             }
-            News::Holes(ear) if ear == self.ears => {
+            News::Holes(plug) if plug == self.plugs => {
                 self.tell(Msg::Unplugged);
                 self.tell(Msg::Plugged);
             }
@@ -123,13 +143,13 @@ impl Program {
                 // gone and back since the last look: both at once
                 while self.look(device.clone(), port) == Change::Unplugged {}
             }
-            News::Listens(_) | News::Input(..) | News::Power(..) | News::Holes(_) | News::End => {} // of an old listener
+            News::Input(..) | News::Power(..) | News::Holes(_) | News::End => {} // of the plug before
         }
     }
 
     fn look(&mut self, device: Option<PathBuf>, port: Option<Addr>) -> Change {
-        let now = self.start.elapsed();
-        let change = self.plug.look(device, port.is_some(), now, || Usb::claim(PUSH_2));
+        let now = self.outside.now();
+        let change = self.plug.look(device, port.is_some(), now, || self.outside.claim());
         if change == Change::Unplugged {
             self.port = None; // first: the next one can have the same number, and hands off means nothing at all
         }
@@ -138,20 +158,15 @@ impl Program {
             Change::None => {}
             Change::Plugged => {
                 (self.port, self.lit) = (port, None);
-                self.ears += 1;
-                self.ear = Ear::new(self.ears, self.settled.clone(), self.hands.clone(), self.tx.clone())
-                    .map_err(|e| self.wrong(format!("no buttons: {e}")))
-                    .ok();
+                self.plugs += 1;
                 self.power = Power::Usb; // until it says more
-                if let Err(e) = self.connect() {
-                    self.wrong(format!("no lights yet: {e}"));
-                }
-                self.limit();
+                self.ask_power();
+                self.tell_setup();
                 self.tell_modes();
                 self.tell(Msg::Plugged);
             }
             Change::Unplugged => {
-                (self.ear, self.view) = (None, None);
+                self.view = None;
                 self.tell(Msg::Unplugged);
             }
         }
@@ -176,7 +191,7 @@ impl Program {
     }
 
     fn tell(&mut self, m: Msg) {
-        for out in self.ui.on(m, self.start.elapsed()) {
+        for out in self.ui.on(m, self.outside.now()) {
             match out {
                 Out::Table(t) => {
                     self.hands.put(*t);
@@ -186,8 +201,7 @@ impl Program {
                     }
                 }
                 Out::Part(p) => _ = self.parts.send(p),
-                Out::Live(push_app::script::ToLive::Line(v)) => self.to_live.send(&v),
-                Out::Live(push_app::script::ToLive::HangUp) => self.to_live.hang_up(),
+                Out::Live(line) => self.outside.live(line),
                 Out::Frame(v) => self.view = Some(*v),
                 Out::Lights(l) => self.lights = Some(l),
                 Out::Setup(s) => self.set_up(s),
@@ -197,8 +211,8 @@ impl Program {
     }
 
     fn sysex(&self, bytes: &[u8]) {
-        if let (Some(to), Some(lamps)) = (self.port, &self.lamps) {
-            let _ = lamps.sysex(to, bytes);
+        if let Some(push) = self.port {
+            self.outside.sysex(push, bytes);
         }
     }
 
@@ -231,17 +245,14 @@ impl Program {
         modes(self.modes.0, self.modes.1).iter().for_each(|m| self.sysex(m));
     }
 
-    /// Nobody else uses its port: without this, nothing that we send arrives.
-    fn connect(&self) -> std::io::Result<()> {
-        match (self.port, &self.lamps) {
-            (Some(to), Some(lamps)) => lamps.connect(to),
-            _ => Ok(()),
-        }
-    }
-
     fn ask_power(&mut self) {
-        self.asked = Instant::now();
-        let _ = self.connect(); // again if it failed. It costs nothing if we are
+        self.asked = self.outside.now();
+        // before the question, else nobody hears the answer
+        if let Some(push) = self.port
+            && let Err(e) = self.outside.connect(push, self.plugs)
+        {
+            self.wrong(format!("not connected yet: {e}"));
+        }
         if !self.plug.answered() {
             self.limit(); // on the same way before the question: with the answer we know that it has them
         }
@@ -250,7 +261,8 @@ impl Program {
 
     /// The newest picture and lights, at most once in a tick.
     fn show(&mut self) {
-        if self.asked.elapsed() >= if self.plug.answered() { POWER } else { FIRST } {
+        let dim = self.plug.answered() && self.power == Power::Usb;
+        if self.outside.now() >= self.asked + if dim { POWER } else { SOON } {
             self.ask_power();
         }
         self.stage();
@@ -260,7 +272,7 @@ impl Program {
             paint(&mut self.canvas, &v);
             let mut f = new_frame();
             encode(&self.canvas, &mut f);
-            screen.show(&f);
+            self.outside.show(screen, &f);
         }
         if !self.setup.user {
             self.relight();
@@ -274,12 +286,12 @@ impl Program {
     }
 
     fn light(&mut self, want: Lights) {
-        let (Some(to), Some(lamps)) = (self.port, &self.lamps) else {
+        let Some(push) = self.port else {
             return;
         };
         let sent = want.since(self.lit.as_ref()).try_for_each(|l| match l {
-            Light::Pad(note, v) => lamps.note(to, 0, note, v),
-            Light::Button(cc, v) => lamps.cc(to, 0, cc, v.into()),
+            Light::Pad(note, v) => self.outside.pad(push, note, v),
+            Light::Button(cc, v) => self.outside.button(push, cc, v),
         });
         // else all of them again at the next tick
         self.lit = sent.is_ok().then_some(want);
@@ -294,25 +306,6 @@ impl Program {
     }
 }
 
-/// So that the tests run on a Mac too. There is never a Push 2.
-#[cfg(not(target_os = "linux"))]
-pub use elsewhere::{PUSH_2, Usb, usb_device};
-#[cfg(not(target_os = "linux"))]
-mod elsewhere {
-    use std::{io, path::PathBuf};
-
-    pub const PUSH_2: u16 = 0;
-    pub struct Usb;
-
-    impl Usb {
-        pub fn claim(_: u16) -> io::Result<Self> {
-            Err(io::ErrorKind::Unsupported.into())
-        }
-
-        pub fn show(&self, _: &push_draw::Frame) {}
-    }
-
-    pub fn usb_device(_: u16) -> Option<PathBuf> {
-        None
-    }
-}
+#[cfg(test)]
+#[path = "program_tests.rs"]
+pub mod tests;

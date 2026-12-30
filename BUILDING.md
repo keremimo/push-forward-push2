@@ -66,6 +66,9 @@ Write the test first and see it fail. `src/ui_tests/mod.rs` has `Bench`, a made-
 `b.topic(...)` and `b.answer(...)` are Live's words, `b.view`, `b.pad(...)`, `b.tables` are what came out. Add your file there.
 `unused()` fails if a control does nothing on every page and with all pads.
 
+The program around it: `src/outside.rs` is all that it reaches outside (the Push 2, Live, the clock). `src/program_tests.rs`
+has a made-up one and takes down what goes out, in its order. `src/listen_tests.rs` has a made-up kernel for the listener.
+
     make test
     cargo test pages -- --ignored    # pictures in target/pages/. Add yours in src/paint/tests/samples.rs and tests.rs, and look at it
 

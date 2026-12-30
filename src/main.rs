@@ -3,19 +3,18 @@
 #![forbid(unsafe_code)]
 
 mod listen;
+mod outside;
 mod program;
 
-use listen::{Notes, Quiet, port};
-use program::{News, PUSH_2, Program, usb_device};
+use listen::{In, Notes, Quiet, port};
+use outside::{PUSH_2, World, usb_device};
+use program::{News, Program};
 use push_app::live::{self, LiveMsg};
 use push_app::store;
-use push_draw::{Canvas, FRAME_H, FRAME_W};
 use push2::ctx::PADS;
 use push2::player;
-use push2::plug::Plug;
-use push2::power::{Power, Setup, Stage};
 use push2::ui::Ui;
-use push2::ways::{Hands, Pressure, Strip};
+use push2::ways::Hands;
 use serde_json::Value;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
@@ -62,7 +61,7 @@ fn main() {
     let ui = Ui::new(&store::load(&at.data));
     let (tx, rx) = channel();
     // not before 30 s after power on: see push-midi, "USB-A"
-    let settled = Arc::new(push_midi::wait_settled());
+    let settled = push_midi::wait_settled();
     ends(tx.clone()); // before that, a stop ends us at once
     let (to_live, t) = (live::Sender::default(), tx.clone());
     let sender = to_live.clone();
@@ -84,40 +83,18 @@ fn main() {
     });
     let (save, values) = channel();
     thread::spawn(move || keep(&at.data, &values));
-    let open = |port| push_midi::Out::open(&settled, port).inspect_err(|e| push2::log(format_args!("no port {port}: {e}"))).ok();
+    let wrong = |port, e: &std::io::Error| push2::log(format_args!("no port {port}: {e}"));
+    let open = |port| push_midi::Out::open(&settled, port).inspect_err(|e| wrong(port, e)).ok();
     let lamps = open("Push 2 Out");
     let hands = Arc::new(Hands::new(Notes(open(PADS))));
     let _quiet = Quiet(hands.clone());
+    let ear = In::open(settled.kernel(), hands.clone(), tx).inspect_err(|e| wrong("Push 2 In", e)).ok();
     let start = Instant::now();
     let (parts, rx_parts) = channel();
     let theirs = hands.clone();
     thread::spawn(move || player::play(&rx_parts, &theirs, start));
-    Program {
-        ui,
-        tx,
-        settled,
-        to_live,
-        save,
-        lamps,
-        hands,
-        parts,
-        modes: (Pressure::Off, Strip::Off),
-        plug: Plug::default(),
-        port: None,
-        ear: None,
-        ears: 0,
-        lights: None,
-        lit: None,
-        view: None,
-        power: Power::Usb,
-        asked: Instant::now(),
-        stage: Stage::default(),
-        wrong: String::new(),
-        setup: Setup::default(),
-        canvas: Canvas::new(FRAME_W, FRAME_H),
-        start,
-    }
-    .run(&rx);
+    let world = World { start, lamps, ear, to_live };
+    Program::new(ui, world, save, hands, parts).run(&rx);
 }
 
 /// `service stop` and Ctrl-C: the lights go off first.
@@ -148,6 +125,18 @@ mod tests {
 
     fn given(a: &[&str]) -> Option<Args> {
         args(a.iter().map(|a| a.to_string()))
+    }
+
+    /// Without this they would end the tests too.
+    #[test]
+    fn a_stop_and_ctrl_c_come_as_news() {
+        use signal_hook::consts::{SIGINT, SIGTERM};
+        let (tx, rx) = channel();
+        ends(tx);
+        for signal in [SIGTERM, SIGINT] {
+            signal_hook::low_level::raise(signal).unwrap();
+            assert!(matches!(rx.recv_timeout(Duration::from_secs(5)), Ok(News::End)));
+        }
     }
 
     #[test]
