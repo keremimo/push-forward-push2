@@ -68,3 +68,18 @@ fn low_light_is_said_after_each_drop() {
     b.wait(5000);
     assert_eq!(b.view.as_ref().unwrap().note, None);
 }
+
+/// Then the supply is not the reason.
+#[test]
+fn with_its_own_supply_the_screen_names_the_cable() {
+    let mut b = Bench::ready();
+    b.on(Msg::Stage(Stage::Low));
+    b.on(Msg::Power(Power::Own));
+    assert_eq!(b.view.as_ref().unwrap().note, Some("LOW LIGHT: CHECK THE USB CABLE AND ITS PLUGS"));
+    b.wait(5000);
+    assert_eq!(b.view.as_ref().unwrap().note, None);
+    b.on(Msg::Stage(Stage::Dark));
+    assert_eq!(b.view.as_ref().unwrap().note, Some("LIGHTS OFF: CHECK THE USB CABLE AND ITS PLUGS"));
+    b.wait(20_000);
+    assert!(b.view.as_ref().unwrap().note.is_some());
+}

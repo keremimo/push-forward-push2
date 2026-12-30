@@ -270,9 +270,10 @@ fn a_hand_in_the_pause_is_a_try_at_once() {
     // a drop by itself is not
     p.look(None, false, s(160), || Ok(1));
     assert_eq!(p.look(at(8), true, s(163), || Ok(1)), Change::None);
-    p.look(None, false, s(170), || Ok(1));
-    assert_eq!(p.look(at(9), true, s(176), || Ok(1)), Change::Plugged);
+    p.look(None, false, s(180), || Ok(1));
+    assert_eq!(p.look(at(9), true, s(186), || Ok(1)), Change::Plugged);
     assert_eq!(p.stage(), Stage::Bare);
+    p.power(Power::Usb);
     p.power(Power::Own);
     assert_eq!(p.stage(), Stage::All);
 }
@@ -313,9 +314,142 @@ fn the_log_has_a_line_for_a_hand_and_for_a_stage_not_for_a_drop() {
 fn pulled_out_by_hand_is_no_drop() {
     let mut p = Plug::default();
     for n in 0..5 {
-        p.look(at(n), true, s(u64::from(n) * 7), || Ok(1));
-        assert_eq!(p.look(None, false, s(u64::from(n) * 7 + 1), || Ok(1)), Change::Unplugged);
-        assert_eq!(p.look(None, false, s(u64::from(n) * 7 + 2), || Ok(1)), Change::None);
+        let now = u64::from(n) * 126;
+        p.look(at(n), true, s(now), || Ok(1));
+        assert_eq!(p.look(None, false, s(now + 120), || Ok(1)), Change::Unplugged);
+        assert_eq!(p.look(None, false, s(now + 121), || Ok(1)), Change::None);
     }
     assert_eq!(p.stage(), Stage::All);
+}
+
+/// Each look, until all is done: how often its screen was taken.
+fn look_all(p: &mut Plug<u8>, device: Option<PathBuf>, now: Duration) -> u32 {
+    let tries = Cell::new(0);
+    let claim = || {
+        tries.set(tries.get() + 1);
+        Ok(1)
+    };
+    while p.look(device.clone(), device.is_some(), now, claim) == Change::Unplugged {}
+    tries.get()
+}
+
+/// A bad cable, with its own supply in: it says so after each plug.
+#[test]
+fn its_own_supply_is_no_new_start_after_each_plug() {
+    let mut p = Plug::default();
+    let mut tries = 0;
+    for t in 0..3600_u64 {
+        tries += look_all(&mut p, at((t / 3 % 127 + 1) as u8), s(t));
+        if t % 3 == 1 {
+            p.power(Power::Own);
+        }
+    }
+    assert!(tries <= 10, "{tries}");
+}
+
+#[test]
+fn a_supply_that_comes_in_is_a_new_start_also_over_a_plug() {
+    let mut p = dropped(&[110]);
+    p.power(Power::Usb);
+    drop_at(&mut p, 3, 120);
+    assert_eq!(p.stage(), Stage::Low);
+    p.power(Power::Own); // USB was the last answer before the plug
+    assert_eq!(p.stage(), Stage::All);
+    for (n, stage) in [(4, Stage::All), (5, Stage::Low), (6, Stage::Dark)] {
+        drop_at(&mut p, n, 120 + u64::from(n));
+        p.power(Power::Own);
+        assert_eq!(p.stage(), stage);
+    }
+}
+
+#[test]
+fn with_its_own_supply_the_log_says_where_to_look() {
+    let mut p = dropped(&[]);
+    p.power(Power::Own);
+    drop_at(&mut p, 2, 110);
+    drop_at(&mut p, 3, 120);
+    assert_eq!(p.lines.last().unwrap(), "Push 2: low light (drop 2). It has its own supply: look at the USB cable and its plugs");
+    p.afresh();
+    assert_eq!(p.lines.last().unwrap(), "Push 2: normal light (drop 2)");
+}
+
+/// It was there between two looks: its number says so.
+#[test]
+fn two_numbers_further_is_no_hand() {
+    let mut p = dropped(&[110, 120, 130, 140, 150]); // number 6
+    p.look(None, false, s(170), || Ok(1));
+    assert_eq!(p.look(at(8), true, s(200), || Ok(1)), Change::None);
+    // also where it starts again at 1
+    let mut p = dropped(&[110, 120, 130, 140]);
+    p.look(at(127), true, s(150), || Ok(1));
+    p.look(None, false, s(170), || Ok(1));
+    assert_eq!(p.look(at(2), true, s(180), || Ok(1)), Change::None);
+    p.look(None, false, s(195), || Ok(1));
+    assert_eq!(p.look(at(3), true, s(205), || Ok(1)), Change::Plugged);
+}
+
+#[test]
+fn a_hand_ends_only_one_pause_until_a_stage_held() {
+    let mut p = dropped(&[110, 120, 130, 140, 150]); // number 6
+    let hand = |p: &mut Plug<u8>, n, now| {
+        p.look(None, false, s(now), || Ok(1));
+        p.look(at(n), true, s(now + 6), || Ok(1))
+    };
+    assert_eq!(hand(&mut p, 7, 170), Change::Plugged);
+    drop_at(&mut p, 8, 180); // five minutes now
+    assert_eq!(p.stage(), Stage::Off);
+    assert_eq!(hand(&mut p, 9, 200), Change::None);
+    assert_eq!(p.look(at(9), true, s(479), || Ok(1)), Change::None);
+    assert_eq!(p.look(at(9), true, s(480), || Ok(1)), Change::Plugged);
+    // this one held
+    for (n, now) in [(10, 1090), (11, 1100)] {
+        drop_at(&mut p, n, now);
+    }
+    assert_eq!(p.stage(), Stage::Off);
+    assert_eq!(hand(&mut p, 12, 1120), Change::Plugged);
+}
+
+#[test]
+fn back_within_20_s_is_a_drop_if_it_had_only_come() {
+    let mut p = dropped(&[]);
+    p.look(None, false, s(1000), || Ok(1));
+    p.look(at(2), true, s(1005), || Ok(1));
+    p.look(None, false, s(1014), || Ok(1)); // up for 9 s
+    p.look(at(3), true, s(1034), || Ok(1));
+    assert_eq!((p.drops, p.stage()), (2, Stage::Low));
+    p.look(None, false, s(1040), || Ok(1));
+    p.look(at(4), true, s(1061), || Ok(1)); // away for 21 s
+    p.look(None, false, s(1071), || Ok(1)); // up for 10 s
+    p.look(at(5), true, s(1077), || Ok(1));
+    assert_eq!((p.drops, p.stage()), (2, Stage::Low));
+}
+
+/// Up for so many ms, then away for so many. Its number goes up each time, and a look is each second.
+#[test]
+fn an_hour_of_any_series_is_a_few_tries() {
+    let series = [
+        (1000, 2000),
+        (500, 1500),
+        (300, 1700),
+        (300, 2700),
+        (600, 2400),
+        (2000, 5500),
+        (2000, 7000),
+        (5000, 15_000),
+        (1700, 300),
+    ];
+    let tries = series.map(|(up, down)| {
+        let mut p = Plug::default();
+        let (mut tries, mut start, mut n, mut len) = (0, 0, 0_u64, up + down);
+        for now in (0..3600).map(|look| look * 1003) {
+            while now >= start + len {
+                (start, n) = (start + len, n + 1);
+                len = up + down + n * 37 % 400;
+            }
+            let device = if now < start + up { at((n % 127 + 1) as u8) } else { None };
+            tries += look_all(&mut p, device, Duration::from_millis(now));
+        }
+        tries
+    });
+    assert!(tries.iter().all(|t| *t <= 12), "{tries:?}");
 }
