@@ -146,7 +146,7 @@ pub struct Ctx {
     pub times: u32,
     /// The drum pad that is picked: Live's number of its rack, and its note.
     pub drum_pad: Option<(u64, u8)>,
-    /// It was picked here, and is not only what Live had selected.
+    /// It was picked here. Else it is the one that Live had when we came.
     pub drum_pad_ours: bool,
     /// For `Page::open`: the page was on the screen already.
     pub again: bool,
