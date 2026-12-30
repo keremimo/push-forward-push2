@@ -282,6 +282,8 @@ The folders are beside each other. On the right of the picked folder you see wha
 - A drum kit never goes onto a pad. It takes the place of the instrument of the track.
 - Only a kit or a drum rack takes the place of a drum rack. For one sound, the screen says `HIT A PAD FIRST`: hit the pad that
   shall get it. **LOAD** does nothing before.
+- Live does not say what a plugin or some presets are. If it can be an instrument, you see `MAY REPLACE` and the name of the
+  instrument that can go away. After the load, the screen says if it did. **Undo** brings it back.
 - A sample never takes the place of a whole rack. An instrument or another rack can.
 - Live Sets are not loaded here. Open them on the Push 3.
 - To the left of **LOAD** you see what it does, for example `REPLACE Operator` or `AFTER EQ Eight`. If the track does not take
