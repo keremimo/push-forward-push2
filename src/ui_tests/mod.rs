@@ -6,6 +6,7 @@ mod notes;
 mod own;
 mod power;
 mod probe;
+mod racks;
 mod session;
 mod unused;
 mod wipe;

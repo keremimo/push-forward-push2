@@ -2,7 +2,7 @@ use super::notes::{Area, Roll};
 use super::*;
 use crate::model::Note;
 use crate::pages::choices::{Choice, ChoicesView};
-use crate::pages::device::DeviceView;
+use crate::pages::device::{DeviceView, Tab};
 use crate::pages::mix::{Column, MixView};
 use std::fs::File;
 use std::io::BufWriter;
@@ -29,12 +29,20 @@ fn mix(columns: usize, text: &str) -> View {
     view(Body::Mix(MixView { modes, mode: 0, columns: (0..columns).map(column).collect() }))
 }
 
+fn tab(name: &str) -> Tab {
+    Tab { name: name.into(), on: name != "Serum 2", ..Tab::default() }
+}
+
 fn device(knobs: usize, text: &str) -> View {
     let words = ["1.2 kHz", "34 %", "0.0", "Low Pass 24 dB", "-12.5 dB", "On", "Off", "1/16"];
     let knob = |i: usize| knob(if text.is_empty() { "Cutoff" } else { text }, words[i % 8], i as f64 / 7.);
     view(Body::Device(DeviceView {
-        devices: if knobs == 0 { vec![] } else { vec!["Serum 2".into(), "EQ Eight".into(), text.into()] },
+        path: ["2-Bass", "Rack", "Chain 2", text].map(String::from).to_vec(),
+        row: if knobs == 0 { vec![] } else { ["Serum 2", "EQ Eight", text].map(tab).to_vec() },
         picked: (knobs > 0).then_some(1),
+        before: false,
+        after: false,
+        macros: false,
         bank: 0,
         banks: knobs.div_ceil(8) * 3,
         none: (knobs == 0).then_some("NO DEVICE"),

@@ -131,6 +131,18 @@ fn say(p: &mut Pen, s: &str) {
 
 /// The line about the Set.
 fn about(p: &mut Pen, v: &View) {
+    // the Device page has the way to the device there
+    if !matches!(v.body, Body::Device(_)) {
+        about_set(p, v);
+    }
+    // no lights is worse than all else, dim ones are not
+    let dark = v.note.filter(|n| n.starts_with("LIGHTS OFF"));
+    if let Some(line) = dark.or(v.said.as_deref()).or(v.note) {
+        p.left(570, STATUS, line, 54, AMBER);
+    }
+}
+
+fn about_set(p: &mut Pen, v: &View) {
     if v.tempo > 0. {
         p.left(6, STATUS, &format!("{:.2} BPM", v.tempo.min(999.)), 15, DIM);
     }
@@ -138,11 +150,6 @@ fn about(p: &mut Pen, v: &View) {
         p.left(COLUMN + 6, STATUS, &format!("MASTER {}", m.text), 16, DIM);
     }
     p.left(2 * COLUMN + 6, STATUS, &format!("SCENES {}-{}", v.scene + 1, v.scene + 8), 15, DIM);
-    // no lights is worse than all else, dim ones are not
-    let dark = v.note.filter(|n| n.starts_with("LIGHTS OFF"));
-    if let Some(line) = dark.or(v.said.as_deref()).or(v.note) {
-        p.left(570, STATUS, line, 54, AMBER);
-    }
 }
 
 /// What the upper buttons do.

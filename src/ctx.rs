@@ -162,6 +162,7 @@ impl Ctx {
             "bad_routing" => "LIVE DOES NOT SEE THE PADS YET".into(),
             "param_disabled" => "LIVE HAS LOCKED THIS VALUE".into(),
             "no_clip" => "NO CLIP".into(),
+            "refused" => "LIVE DOES NOT ALLOW THAT".into(),
             "bad_track" | "bad_scene" | "bad_device" | "bad_param" | "bad_chain" => "IT IS NOT THERE ANY MORE".into(),
             code => format!("LIVE SAYS NO: {}", code.replace('_', " ")),
         };
@@ -251,11 +252,17 @@ impl Ctx {
                 self.set.transport = model::transport(data);
                 self.switch_again();
             }
-            "own.track" => self.hear_track(data),
+            "own.track" => {
+                self.hear_track(data);
+                self.switch_again();
+            }
             "own.clip" => self.hear_clip(data),
             // one that was on its way when we turned it off
             _ if !self.wanted.contains(&name) => {}
-            "own.device" => self.hear_device(data),
+            "own.device" => {
+                self.hear_device(data);
+                self.switch_again();
+            }
             "own.notes" => self.hear_notes(data),
             "own.play" => {
                 let p = model::play(data);

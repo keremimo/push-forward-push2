@@ -3,7 +3,7 @@
 
 use super::own::track_ref;
 use super::{Ask, Ctx};
-use crate::model::{Param, Track};
+use crate::model::{Chain, Param, Track};
 use crate::view::Knob;
 use serde_json::{Value, json};
 
@@ -28,6 +28,11 @@ pub enum Switch {
     Metronome,
     SessionRecord,
     RecordMode,
+    /// On the own track, or beside the own device.
+    Device(u64),
+    /// Chains of the own rack.
+    ChainMute(u64),
+    ChainSolo(u64),
 }
 
 fn bpm(v: f64) -> String {
@@ -184,11 +189,27 @@ impl Ctx {
             Switch::Metronome => &mut self.set.transport.metronome,
             Switch::SessionRecord => &mut self.set.transport.session_record,
             Switch::RecordMode => &mut self.set.transport.record_mode,
+            Switch::Device(id) => return self.states_of(id).into_iter().next(),
+            Switch::ChainMute(id) => &mut self.chain_mut(id)?.mute,
+            Switch::ChainSolo(id) => &mut self.chain_mut(id)?.solo,
         })
     }
 
+    fn chain_mut(&mut self, id: u64) -> Option<&mut Chain> {
+        self.set.device.get_mut()?.chains.iter_mut().find(|c| c.id == id)
+    }
+
+    /// Live tells of a device in more than one place.
+    fn states_of(&mut self, id: u64) -> Vec<&mut bool> {
+        let on_track = self.set.track.get_mut().into_iter().flat_map(|t| &mut t.devices);
+        let beside = self.set.device.get_mut().into_iter().flat_map(|d| &mut d.siblings);
+        on_track.chain(beside).filter(|d| d.id == id).map(|d| &mut d.on).collect()
+    }
+
     pub(super) fn set_switch(&mut self, what: Switch, on: bool) {
-        if let Some(state) = self.is_on(what) {
+        if let Switch::Device(id) = what {
+            self.states_of(id).into_iter().for_each(|state| *state = on);
+        } else if let Some(state) = self.is_on(what) {
             *state = on;
         }
     }
@@ -198,16 +219,20 @@ impl Ctx {
         let Some(state) = self.is_on(what) else {
             return;
         };
-        *state = !*state;
-        let on = *state;
-        let (ns, more) = match what {
-            Switch::Mute(t) => ("track", json!({"track": track_ref(t), "mute": on})),
-            Switch::Solo(t) => ("track", json!({"track": track_ref(t), "solo": on})),
-            Switch::Metronome => ("transport", json!({"metronome": on})),
-            Switch::SessionRecord => ("transport", json!({"session_record": on})),
-            Switch::RecordMode => ("transport", json!({"record_mode": on})),
+        let on = !*state;
+        self.set_switch(what, on);
+        let chain = |id: u64, more: &str| ("device", "set_chain", json!({"chain_id": id, more: on}));
+        let (ns, cmd, more) = match what {
+            Switch::Mute(t) => ("track", "set", json!({"track": track_ref(t), "mute": on})),
+            Switch::Solo(t) => ("track", "set", json!({"track": track_ref(t), "solo": on})),
+            Switch::Metronome => ("transport", "set", json!({"metronome": on})),
+            Switch::SessionRecord => ("transport", "set", json!({"session_record": on})),
+            Switch::RecordMode => ("transport", "set", json!({"record_mode": on})),
+            Switch::Device(id) => ("device", "set_active", json!({"device_id": id, "on": on})),
+            Switch::ChainMute(id) => chain(id, "mute"),
+            Switch::ChainSolo(id) => chain(id, "solo"),
         };
-        self.ask_as(Ask::Switch(what, on), ns, "set", more);
+        self.ask_as(Ask::Switch(what, on), ns, cmd, more);
     }
 
     /// Live said something that can be from before it had our presses.
