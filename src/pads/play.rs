@@ -60,6 +60,9 @@ pub fn keep_text(ctx: &mut Ctx, name: &str, v: &str) {
     ctx.kept.set(name, Some(v).filter(|v| !v.is_empty()));
 }
 
+/// Live's class.
+const SIMPLER: &str = "OriginalSimpler";
+
 /// What can be played on the own track.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -81,16 +84,10 @@ pub fn kind(ctx: &Ctx) -> Kind {
         None => Kind::Wait,
         Some(t) if no_notes(&t.kind) => Kind::None,
         Some(t) if t.drum_rack.is_some() => Kind::Drums,
-        Some(t) => match (rack::simpler(t), &ctx.playing.rack) {
-            (None, _) => Kind::Keys,
-            (Some(id), r) if r.device == id && r.slices != Told::Waiting => {
-                if r.slices == Told::Nothing {
-                    Kind::Keys
-                } else {
-                    Kind::Slices
-                }
-            }
-            _ => Kind::Wait,
+        Some(t) => match ctx.set.slices {
+            Told::Is(_) => Kind::Slices,
+            Told::Waiting if t.devices.iter().any(|d| d.class == SIMPLER) => Kind::Wait,
+            _ => Kind::Keys,
         },
     }
 }
@@ -166,15 +163,13 @@ fn stay(ctx: &mut Ctx) {
 
 pub fn open(ctx: &mut Ctx) {
     stay(ctx);
-    rack::look(ctx);
+    rack::open(ctx);
 }
 
 /// After a start or a new Live, and when all follows the Push 3 again.
 pub fn news(ctx: &mut Ctx, n: &News) -> bool {
     stay(ctx);
-    let ours = matches!(n, News::Answer(a) if rack::answer(ctx, a));
-    rack::look(ctx);
-    ours
+    rack::news(ctx, n)
 }
 
 pub fn tick(ctx: &mut Ctx) {

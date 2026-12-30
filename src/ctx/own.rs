@@ -68,7 +68,7 @@ impl<T> Told<T> {
         if let Self::Is(t) = self { Some(t) } else { None }
     }
 
-    pub(super) fn get_mut(&mut self) -> Option<&mut T> {
+    pub fn get_mut(&mut self) -> Option<&mut T> {
         if let Self::Is(t) = self { Some(t) } else { None }
     }
 }
@@ -132,6 +132,7 @@ impl Ctx {
     pub fn keep_track(&mut self, id: u64) {
         if self.track_id() != Some(id) {
             (self.set.track, self.set.clip, self.set.notes) = (Told::Waiting, Told::Waiting, Told::Waiting);
+            (self.set.drums, self.set.slices) = (Told::Waiting, Told::Waiting);
             self.own.clip = Pick::Follow;
         }
         self.own.track = Pick::Id(id);
@@ -208,6 +209,14 @@ impl Ctx {
     /// Live did not have our last `own.set` yet: "there is none" can be about the one before.
     fn old_news(&self) -> bool {
         self.asked.iter().any(|a| a.1 == Ask::Own)
+    }
+
+    /// None: that was about something before.
+    pub(super) fn told<T>(&self, data: Option<T>) -> Option<Told<T>> {
+        match data {
+            Some(t) => Some(Told::Is(t)),
+            None => (!self.old_news()).then_some(Told::Nothing),
+        }
     }
 
     pub(super) fn hear_track(&mut self, data: &Value) {

@@ -1,83 +1,85 @@
-//! What Live says of the drum rack or the Simpler of the own track. It does not tell it by itself, so we ask: when the
-//! track is another one, after a change of ours, and now and then.
+//! The drum rack of the own track: the pad that is picked, mute, solo, and what is done with a sound.
 
-use crate::ctx::{Answer, Ctx, Rack, Told};
-use crate::model::{self, DrumPad, OwnTrack};
+use crate::ctx::{Change, Ctx, News, Rack, Told};
+use crate::model::{DrumPad, DrumRack};
 use serde_json::{Value, json};
 use std::time::Duration;
 
-const AGAIN: Duration = Duration::from_secs(2);
-/// The answer is lost.
-const LOST: Duration = Duration::from_secs(5);
 const NAME: usize = 18;
 /// Live hears of a picked pad when the hand has a rest.
 const REST: Duration = Duration::from_millis(150);
 
-/// The first one on the track itself.
-pub fn simpler(t: &OwnTrack) -> Option<u64> {
-    t.devices.iter().find(|d| d.class == "OriginalSimpler").map(|d| d.id)
-}
-
-/// Asks what is due. Cheap if nothing is.
+/// Another rack: all of the old one is over. And Live hears what is picked.
 pub fn look(ctx: &mut Ctx) {
-    let Some(t) = ctx.track() else {
-        (ctx.playing.rack, ctx.drum_pad) = Default::default();
-        return;
-    };
-    let (device, drums) = (t.drum_rack.or(simpler(t)).unwrap_or(0), t.drum_rack.is_some());
+    let device = ctx.track().and_then(|t| t.drum_rack).unwrap_or(0);
     if ctx.playing.rack.device != device {
         (ctx.playing.rack, ctx.drum_pad) = (Rack { device, ..Rack::default() }, None);
     }
-    if device == 0 {
-        return;
-    }
-    let (now, picked, r) = (ctx.now, picked(ctx), &mut ctx.playing.rack);
-    if r.tell.is_some_and(|at| now >= at) {
-        (r.tell, r.asked) = (None, None); // an answer that is on its way still has the one before
-        ctx.ask("notes", "select_drum_pad", json!({"device_id": device, "note": picked}));
-    }
-    let r = &mut ctx.playing.rack;
-    if now >= r.next + if r.asked.is_some() { LOST } else { Duration::ZERO } {
-        ask(ctx, device, drums);
+    if ctx.playing.rack.tell.is_some_and(|at| ctx.now >= at) {
+        let more = json!({"device_id": device, "note": picked(ctx)});
+        (ctx.playing.rack.tell, ctx.playing.rack.told) = (None, Some(ctx.ask("notes", "select_drum_pad", more)));
     }
 }
 
-fn ask(ctx: &mut Ctx, device: u64, drums: bool) {
-    let id = if drums {
-        ctx.ask("notes", "drum_pads", json!({"device_id": device, "filled": true}))
-    } else {
-        ctx.ask("notes", "slices", json!({"device_id": device}))
-    };
-    let next = ctx.now + AGAIN;
-    let r = &mut ctx.playing.rack;
-    (r.asked, r.next) = (Some(id), next);
+/// Nobody hears the answers while the pads show something else.
+pub fn open(ctx: &mut Ctx) {
+    (ctx.playing.rack.changes, ctx.playing.rack.told) = Default::default();
+    look(ctx);
 }
 
-/// True: it was ours.
-pub fn answer(ctx: &mut Ctx, a: &Answer) -> bool {
-    let drums = ctx.track().is_some_and(|t| t.drum_rack.is_some());
-    let r = &mut ctx.playing.rack;
-    if r.asked != Some(a.id) {
-        return false;
-    }
-    r.asked = None;
-    match &a.data {
-        Ok(v) if drums => {
-            r.drums = model::drum_pads(v);
-            // Live says nothing of an empty one: it stays
-            if let (None, Some(p)) = (r.tell, r.drums.iter().find(|p| p.selected)) {
-                ctx.drum_pad = Some((r.device, p.note));
+/// True: an answer for us.
+pub fn news(ctx: &mut Ctx, n: &News) -> bool {
+    look(ctx);
+    match n {
+        News::Topic(t) if t == "own.drums" => heard(ctx),
+        News::Topic(_) => {}
+        News::Answer(a) => {
+            if ctx.playing.rack.told == Some(a.id) {
+                ctx.playing.rack.told = None;
+                return a.data.is_ok();
             }
+            let Some(i) = ctx.playing.rack.changes.iter().position(|c| c.id == a.id) else {
+                return false;
+            };
+            let c = ctx.playing.rack.changes.remove(i);
+            if a.data.is_err() {
+                put(ctx, &Change { on: !c.on, ..c });
+            }
+            return a.data.is_ok();
         }
-        Ok(v) => r.slices = model::slices(v).map_or(Told::Nothing, Told::Is),
-        // it is gone, and `own.track` will say so
-        Err(_) => (r.drums, r.slices, ctx.drum_pad) = (vec![], Told::Nothing, None),
     }
-    true
+    false
+}
+
+/// Live said how it is. What it did not take yet counts more.
+fn heard(ctx: &mut Ctx) {
+    let changes = std::mem::take(&mut ctx.playing.rack.changes);
+    changes.iter().for_each(|c| put(ctx, c));
+    ctx.playing.rack.changes = changes;
+    if ctx.set.drums == Told::Nothing {
+        ctx.drum_pad = None;
+    }
+    let r = &ctx.playing.rack;
+    // Live says nothing of an empty one: it stays
+    if let (None, None, Some(note)) = (r.tell, r.told, rack(ctx).and_then(|r| r.selected)) {
+        ctx.drum_pad = Some((r.device, note));
+    }
+}
+
+fn put(ctx: &mut Ctx, c: &Change) {
+    let pads = ctx.set.drums.get_mut().into_iter().flat_map(|r| &mut r.pads);
+    if let Some(p) = pads.into_iter().find(|p| p.note == c.note) {
+        *if c.solo { &mut p.solo } else { &mut p.mute } = c.on;
+    }
+}
+
+/// The rack that Live told of, if it is still the one of the track.
+fn rack(ctx: &Ctx) -> Option<&DrumRack> {
+    ctx.set.drums.get().filter(|r| r.id == ctx.playing.rack.device)
 }
 
 pub fn drum(ctx: &Ctx, note: u8) -> Option<&DrumPad> {
-    ctx.playing.rack.drums.iter().find(|p| p.note == note)
+    rack(ctx)?.pads.iter().find(|p| p.note == note)
 }
 
 /// For the screen, short enough that there is room for more.
@@ -103,29 +105,34 @@ pub fn pick(ctx: &mut Ctx, note: u8) {
     }
 }
 
-/// Changes the rack, and looks what became of it.
-fn change(ctx: &mut Ctx, cmd: &str, mut more: Value) {
-    let device = ctx.playing.rack.device;
-    more["device_id"] = device.into();
-    ctx.ask("notes", cmd, more);
-    ask(ctx, device, true);
+fn ask(ctx: &mut Ctx, cmd: &str, mut more: Value) -> u64 {
+    more["device_id"] = ctx.playing.rack.device.into();
+    ctx.ask("notes", cmd, more)
 }
 
 /// Mute, or solo. Counts at once.
 pub fn switch(ctx: &mut Ctx, note: u8, solo: bool) {
-    let Some(p) = ctx.playing.rack.drums.iter_mut().find(|p| p.note == note) else {
-        ctx.say(&name(ctx, note));
-        return;
+    let Some(p) = drum(ctx, note) else {
+        return ctx.say(&name(ctx, note));
     };
-    let (what, state) = if solo { ("solo", &mut p.solo) } else { ("mute", &mut p.mute) };
-    *state = !*state;
-    let on = *state;
+    let (what, on) = if solo { ("solo", !p.solo) } else { ("mute", !p.mute) };
     let mut more = json!({"note": note});
     more[what] = on.into();
-    change(ctx, "set_drum_pad", more);
+    let c = Change { id: ask(ctx, "set_drum_pad", more), note, solo, on };
+    put(ctx, &c);
+    ctx.playing.rack.changes.push(c);
+}
+
+/// The sound goes, its notes stay.
+pub fn clear(ctx: &mut Ctx, note: u8) {
+    if drum(ctx, note).is_none() {
+        return ctx.say(&name(ctx, note));
+    }
+    ctx.say(&format!("SOUND DELETED: {}", name(ctx, note)));
+    ask(ctx, "clear_drum_pad", json!({"note": note}));
 }
 
 pub fn copy(ctx: &mut Ctx, from: u8, to: u8) {
     ctx.say(&format!("COPIED: {}", name(ctx, from)));
-    change(ctx, "copy_drum_pad", json!({"from": from, "to": to}));
+    ask(ctx, "copy_drum_pad", json!({"from": from, "to": to}));
 }

@@ -13,7 +13,7 @@ fn give() -> Value {
 }
 
 fn topics(cmd: &str) -> Value {
-    json!({"cmd": cmd, "topics": ["own.play", "scale"]})
+    json!({"cmd": cmd, "topics": ["own.play", "scale", "own.slices"]})
 }
 
 /// The topic `own.track`. `more`: what it has besides.

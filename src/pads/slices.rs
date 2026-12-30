@@ -19,7 +19,7 @@ pub struct Slices {
 
 impl Slices {
     fn count(ctx: &Ctx) -> usize {
-        ctx.playing.rack.slices.get().map_or(0, |n| (*n).min(128 - FIRST))
+        ctx.set.slices.get().map_or(0, |s| s.count.min(128 - FIRST))
     }
 
     /// There can be fewer by now.
@@ -44,7 +44,7 @@ impl Pads for Slices {
     }
 
     fn topics(&self) -> &'static [&'static str] {
-        &["own.play"]
+        &["own.play", "own.slices"]
     }
 
     fn open(&mut self, ctx: &mut Ctx) {

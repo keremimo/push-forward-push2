@@ -7,11 +7,8 @@ use crate::lights::{WHITE, YELLOW};
 const SKY: u32 = 0x31_ADFF;
 
 fn pads() -> Value {
-    let pad = |note: u8, name: &str, mute: bool, solo: bool| {
-        json!({"note": note, "name": name, "mute": mute, "solo": solo, "chains": 1, "color": SKY, "chain_id": 900 + u32::from(note),
-               "selected": note == 36})
-    };
-    json!({"pads": [pad(36, "Kick", false, false), pad(37, "Snäre", true, false), pad(38, "Hat", false, true), pad(52, "Crash", false, false)]})
+    let pad = |note: u8, name: &str, mute: bool, solo: bool| json!({"note": note, "name": name, "mute": mute, "solo": solo, "color": SKY, "chain_id": 900 + u32::from(note)});
+    json!({"device_id": 77, "selected": 36, "pads": [pad(36, "Kick", false, false), pad(37, "Snäre", true, false), pad(38, "Hat", false, true), pad(52, "Crash", false, false)]})
 }
 
 fn ask(cmd: &str, more: Value) -> Value {
@@ -21,9 +18,8 @@ fn ask(cmd: &str, more: Value) -> Value {
 }
 
 fn with(saved: Value) -> Bench {
-    let (mut b, sent) = Bench::plays(&saved, json!({"drum_rack": 77}));
-    assert_eq!(sent.iter().map(|s| s.1.clone()).collect::<Vec<_>>(), [ask("drum_pads", json!({"filled": true}))]);
-    b.answer(sent[0].0, pads());
+    let mut b = Bench::plays(&saved, json!({"drum_rack": 77})).0;
+    b.topic("own.drums", pads());
     b
 }
 
@@ -68,8 +64,9 @@ fn octave_goes_by_sixteen_pads_and_with_shift_by_four() {
 
 #[test]
 fn a_long_name_leaves_room_for_the_words() {
-    let (mut b, sent) = Bench::plays(&json!({}), json!({"drum_rack": 77}));
-    b.answer(sent[0].0, json!({"pads": [{"note": 36, "name": "Kick 909 Long Tail Processed Two", "chains": 1, "color": SKY}]}));
+    let mut b = Bench::plays(&json!({}), json!({"drum_rack": 77})).0;
+    let name = "Kick 909 Long Tail Processed Two";
+    b.topic("own.drums", json!({"device_id": 77, "selected": null, "pads": [{"note": 36, "name": name, "color": SKY}]}));
     b.press(Button::Duplicate);
     b.press(pad(0, 7));
     assert_eq!(b.said(), "COPY KICK 909 LONG TAIL..: PRESS ANOTHER PAD");
@@ -111,9 +108,7 @@ fn mute_and_solo_with_a_pad() {
     let mut b = drums();
     b.press(Button::Mute);
     assert!(notes(&b).iter().all(Option::is_none));
-    let sent = b.press_all(pad(0, 7));
-    assert_eq!(sent[0].1, ask("set_drum_pad", json!({"note": 36, "mute": true})));
-    assert_eq!(sent[1].1, ask("drum_pads", json!({"filled": true}))); // what became of it
+    assert_eq!(b.press(pad(0, 7)), [ask("set_drum_pad", json!({"note": 36, "mute": true}))]);
     b.let_go(0, 7);
     assert_eq!(b.press(pad(3, 7)), [] as [Value; 0]); // empty
     b.release(Button::Mute);
@@ -122,14 +117,57 @@ fn mute_and_solo_with_a_pad() {
 }
 
 #[test]
-fn a_late_answer_does_not_take_a_mute_back() {
+fn a_mute_counts_until_live_says_what_became_of_it() {
+    let grey = dim(dim(YELLOW));
     let mut b = drums();
-    let old = Bench::asked(&b.wait_all(2000), "drum_pads")[0];
     b.press(Button::Mute);
-    b.press(pad(0, 7));
-    b.answer(old, pads());
+    let sent = b.press_all(pad(0, 7));
+    b.topic("own.drums", pads()); // from before
+    assert_eq!(b.pad(0, 7), grey);
     b.let_go(0, 7);
-    assert_eq!(b.press(pad(0, 7))[0], ask("set_drum_pad", json!({"note": 36, "mute": false})));
+    let again = b.press_all(pad(0, 7)); // quick
+    assert_eq!(again[0].1, ask("set_drum_pad", json!({"note": 36, "mute": false})));
+    b.let_go(0, 7);
+    b.answer(sent[0].0, Value::Null);
+    b.answer(again[0].0, Value::Null);
+    let mut muted = pads();
+    muted["pads"][0]["mute"] = true.into(); // somebody else did that
+    b.topic("own.drums", muted);
+    assert_eq!(b.pad(0, 7), grey);
+    // Live says no
+    let mut b = drums();
+    b.press(Button::Mute);
+    let id = b.press_all(pad(0, 7))[0].0;
+    b.live(error(id, "refused"));
+    assert_eq!((b.said().as_str(), b.pad(0, 7)), ("LIVE DOES NOT ALLOW THAT", nearest(SKY)));
+}
+
+/// Live hears of it later, and what it said before that is old.
+#[test]
+fn the_pad_of_the_hand_stays_picked() {
+    let mut b = drums();
+    b.press(pad(2, 7));
+    b.let_go(2, 7);
+    b.topic("own.drums", pads());
+    assert_eq!(b.ui.ctx.drum_pad, Some((77, 38)));
+    let id = b.wait_all(200)[0].0;
+    b.topic("own.drums", pads());
+    assert_eq!(b.ui.ctx.drum_pad, Some((77, 38)));
+    b.answer(id, Value::Null);
+    b.topic("own.drums", pads()); // picked on the Push 3
+    assert_eq!(b.ui.ctx.drum_pad, Some((77, 36)));
+}
+
+#[test]
+fn with_shift_delete_takes_the_sound() {
+    let mut b = drums();
+    b.topic("own.clip", clip());
+    b.press(Button::Shift);
+    b.press(Button::Delete);
+    assert_eq!(b.press(pad(0, 7)), [ask("clear_drum_pad", json!({"note": 36}))]);
+    assert_eq!(b.said(), "SOUND DELETED: KICK");
+    assert_eq!(b.press(pad(3, 7)), [] as [Value; 0]);
+    assert_eq!(b.said(), "PAD 39: EMPTY");
 }
 
 #[test]
@@ -232,38 +270,35 @@ fn a_long_clip_and_one_with_other_bars() {
 #[test]
 fn a_rack_that_is_gone_or_another_one() {
     let mut b = drums();
-    let id = Bench::asked(&b.wait_all(2000), "drum_pads")[0];
-    b.live(error(id, "bad_device"));
+    b.topic("own.drums", Value::Null);
     assert_eq!((b.said().as_str(), b.pad(0, 7)), ("", 0));
-    let sent = b.all(Msg::Live(LiveMsg::Line(json!({"topic": "own.track", "data": own_track(2, json!({"drum_rack": 78}))}))));
-    assert_eq!(sent.last().unwrap().1["device_id"], 78);
+    b.topic("own.drums", pads());
+    b.topic("own.track", own_track(2, json!({"drum_rack": 78})));
+    assert_eq!((b.pad(0, 7), b.ui.ctx.drum_pad), (0, None)); // they are of the other one
     b.ui.ctx.drum_pad = Some((78, 36));
     b.topic("own.track", own_track(2, json!({})));
     assert_eq!(b.ui.ctx.drum_pad, None);
     assert_eq!(notes(&b)[1], Some(37)); // keys again. No scale yet
 }
 
-fn sliced(answer: Value) -> Bench {
+fn sliced(said: Value) -> Bench {
     let simpler = json!({"devices": [{"id": 5, "name": "Arp", "class": "MidiArpeggiator"}, {"id": 6, "name": "Loop", "class": "OriginalSimpler"}]});
-    let (mut b, sent) = Bench::plays(&json!({}), simpler);
-    assert_eq!(sent.iter().map(|s| s.1.clone()).collect::<Vec<_>>(), [json!({"ns": "notes", "cmd": "slices", "device_id": 6})]);
+    let mut b = Bench::plays(&json!({}), simpler).0;
     assert!(notes(&b).iter().all(Option::is_none)); // not known yet
-    b.answer(sent[0].0, answer);
+    b.topic("own.slices", said);
     b
 }
 
 #[test]
 fn slices_of_a_simpler() {
-    let slices = |n: usize| json!({"playback_mode": 2, "slicing_mode": 0, "slices": (0..n).collect::<Vec<_>>(), "length": 9});
+    let slices = |n: usize| json!({"device_id": 6, "playback_mode": 2, "slicing_mode": 0, "slices": (0..n).collect::<Vec<_>>(), "length": 9});
     let mut b = sliced(slices(18));
     let n = notes(&b);
     assert_eq!((n[0], n[8], n[33], n[34], n[4]), (Some(36), Some(40), Some(53), None, None));
     assert!(b.pad(0, 7) > 0 && b.pad(2, 3) == 0);
     b.press(pad(0, 7));
     assert_eq!(b.pad(0, 7), GREEN);
-    // it is looked at again: more of them
-    let id = Bench::asked(&b.wait_all(2000), "slices")[0];
-    b.answer(id, slices(70));
+    b.topic("own.slices", slices(70)); // more of them
     assert_eq!(notes(&b)[4], Some(68));
     b.press(Button::Octave(Dir::Up));
     assert_eq!((notes(&b)[0], notes(&b)[63]), (Some(52), None));
@@ -271,8 +306,12 @@ fn slices_of_a_simpler() {
 
 #[test]
 fn a_simpler_that_is_not_sliced_has_keys() {
-    let b = sliced(json!({"playback_mode": 0, "slicing_mode": 0, "slices": [0], "length": 9}));
+    let mut b = sliced(Value::Null);
     assert_eq!(notes(&b)[1], Some(37));
+    // and now it is
+    b.topic("own.slices", json!({"device_id": 6, "playback_mode": 2, "slices": [0, 5], "length": 9}));
+    assert_eq!(b.table().notes.iter().flatten().count(), 2);
+    let b = sliced(Value::Null);
     assert_eq!(b.button(Button::Layout.cc()), 6);
     let mut b = drums();
     assert!(b.pad(0, 7) != WHITE);

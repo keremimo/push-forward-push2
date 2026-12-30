@@ -134,7 +134,7 @@ seventh chord. The upper four rows are single notes.
 | Nothing | Plays it, and picks it |
 | **Select** | Picks it without a sound |
 | **Mute**, **Solo** | Mutes it, plays only it |
-| **Delete** | Deletes its notes in the clip. The sound stays |
+| **Delete** | Deletes its notes in the clip. The sound stays. With **Shift**: deletes the sound, the notes stay |
 | **Quantize** | Quantizes its notes in the clip |
 | **Duplicate** | Copies it to the pad that you tap next. What was there is replaced |
 

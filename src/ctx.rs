@@ -17,12 +17,12 @@ pub use clips::{BLOCK, GRIDS, LENGTHS};
 pub use held::{Held, Pad, Sound};
 pub use kept::Kept;
 pub use own::{Told, track_ref};
-pub use playing::{Latch, Playing, Rack};
+pub use playing::{Change, Latch, Playing, Rack};
 pub use values::{Switch, What};
 
 use crate::clock::Clock;
 use crate::keys::Button;
-use crate::model::{self, Device, Notes, OwnClip, OwnTrack, PlayPos, Scale, Tracks, Transport, Window};
+use crate::model::{self, Device, DrumRack, Notes, OwnClip, OwnTrack, PlayPos, Scale, Slices, Tracks, Transport, Window};
 use crate::power::Power;
 use crate::turn::Turns;
 use clip_values::Slide;
@@ -47,7 +47,7 @@ pub const PADS: &str = "Push 2 Pads";
 /// On while a Push 2 is there.
 const ALWAYS: [&str; 5] = ["own.window", "own.track", "own.clip", "tracks", "transport"];
 /// Only while a page or the pads ask for them.
-const WANTED: [&str; 4] = ["own.device", "own.play", "own.notes", "scale"];
+const WANTED: [&str; 6] = ["own.device", "own.play", "own.notes", "scale", "own.drums", "own.slices"];
 
 /// What Live told us. Empty while it is away. A topic that is off is empty too.
 #[derive(Default)]
@@ -59,6 +59,8 @@ pub struct Set {
     pub device: Told<Device>,
     pub clip: Told<OwnClip>,
     pub notes: Told<Notes>,
+    pub drums: Told<DrumRack>,
+    pub slices: Told<Slices>,
     pub play: PlayPos,
     pub scale: Option<Scale>,
 }
@@ -342,6 +344,16 @@ impl Ctx {
                 self.switch_again();
             }
             "own.notes" => self.hear_notes(data),
+            "own.drums" => {
+                if let Some(new) = self.told(model::drums(data)) {
+                    self.set.drums = new;
+                }
+            }
+            "own.slices" => {
+                if let Some(new) = self.told(model::slices(data)) {
+                    self.set.slices = new;
+                }
+            }
             "own.play" => {
                 let p = model::play(data);
                 self.clock.heard(p.beat, p.tempo, p.playing, self.now);
@@ -451,6 +463,8 @@ impl Ctx {
                     // what we do not hear of can be another one by now: no knob before Live said it
                     "own.device" => self.set.device = Told::Waiting,
                     "own.notes" => self.set.notes = Told::Waiting,
+                    "own.drums" => self.set.drums = Told::Waiting,
+                    "own.slices" => self.set.slices = Told::Waiting,
                     "own.play" => (self.set.play, self.clock) = Default::default(),
                     _ => {}
                 }

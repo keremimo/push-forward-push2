@@ -1,8 +1,7 @@
 //! What all layouts of Note share: Accent, Repeat, the octave, and what we know of the sounds on the own track.
 
-use super::{Ctx, Told};
+use super::Ctx;
 use crate::clock::Line;
-use crate::model::DrumPad;
 use std::time::Duration;
 
 /// On or off by a short press, or as long as it is held.
@@ -31,19 +30,24 @@ impl Latch {
     }
 }
 
-/// The drum rack or the Simpler of the own track, as Live said last.
+/// Mute or solo of a drum pad that Live did not take yet.
+pub struct Change {
+    /// The question.
+    pub id: u64,
+    pub note: u8,
+    pub solo: bool,
+    pub on: bool,
+}
+
+/// What we did with the drum rack of the own track, and Live did not say yet.
 #[derive(Default)]
 pub struct Rack {
     /// Its number. 0: there is none.
     pub device: u64,
-    pub drums: Vec<DrumPad>,
-    /// How many. Nothing: no slices are played.
-    pub slices: Told<usize>,
-    /// The open question, and when the next one comes.
-    pub(crate) asked: Option<u64>,
-    pub(crate) next: Duration,
-    /// Live gets to know then what is picked.
+    pub changes: Vec<Change>,
+    /// Live gets to know then what is picked, and the open question after it.
     pub(crate) tell: Option<Duration>,
+    pub(crate) told: Option<u64>,
 }
 
 pub struct Playing {

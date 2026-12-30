@@ -133,8 +133,8 @@ fn benches() -> Vec<(&'static str, Bench)> {
     let make = |saved: Value, more: Value| Bench::plays(&saved, more).0;
     let mut slices = make(json!({}), json!({}));
     let simpler = json!({"devices": [{"id": 6, "name": "Loop", "class": "OriginalSimpler"}]});
-    let sent = slices.all(Msg::Live(LiveMsg::Line(json!({"topic": "own.track", "data": own_track(2, simpler)}))));
-    slices.answer(Bench::asked(&sent, "slices")[0], json!({"playback_mode": 2, "slices": (0..64).collect::<Vec<_>>()}));
+    slices.topic("own.track", own_track(2, simpler));
+    slices.topic("own.slices", json!({"device_id": 6, "slices": (0..64).collect::<Vec<_>>()}));
     vec![
         ("keys", make(json!({}), json!({}))),
         ("chords", make(json!({"keys": "chords"}), json!({}))),

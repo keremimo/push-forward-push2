@@ -7,7 +7,7 @@ mod own;
 mod scales;
 
 pub use ascii::ascii;
-pub use drums::{DrumPad, drum_pads, slices};
+pub use drums::{DrumPad, DrumRack, Slices, drums, slices};
 pub use folder::{Folder, Line, folder};
 pub use own::*;
 pub use scales::SCALES;

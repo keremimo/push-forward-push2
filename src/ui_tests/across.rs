@@ -22,14 +22,13 @@ fn drums() -> Bench {
         json!({}),
         json!({"drum_rack": RACK, "clip_id": 1001, "devices": [{"id": RACK, "name": "Kit", "type": 1, "on": true, "drums": true}]}),
     );
-    let id = b.ui.ctx.playing.rack.asked.unwrap();
-    let pad = |note: u8| json!({"note": note, "name": format!("P{note}"), "chains": 1, "color": RED, "chain_id": 900 + u32::from(note)});
-    b.answer(id, json!({"pads": [pad(36), pad(37)]}));
+    let pad = |note: u8| json!({"note": note, "name": format!("P{note}"), "color": RED, "chain_id": 900 + u32::from(note)});
+    b.topic("own.drums", json!({"device_id": RACK, "selected": null, "pads": [pad(36), pad(37)]}));
     b
 }
 
 fn cmds(sent: &[Value]) -> Vec<&str> {
-    sent.iter().filter_map(|v| v["cmd"].as_str()).filter(|c| *c != "drum_pads").collect()
+    sent.iter().filter_map(|v| v["cmd"].as_str()).collect()
 }
 
 fn fits(b: &Bench) -> &'static str {

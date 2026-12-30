@@ -92,6 +92,8 @@ impl Drums {
             rack::switch(ctx, note, false);
         } else if ctx.held.with(Button::Solo) {
             rack::switch(ctx, note, true);
+        } else if ctx.held.is(Button::Shift) && ctx.held.with(Button::Delete) {
+            rack::clear(ctx, note);
         } else if ctx.held.with(Button::Delete) {
             // what the clip plays: from its start or its loop, whatever comes first
             let part = |c: &crate::model::OwnClip| (c.start.min(c.loop_start), c.end.max(c.loop_end));
@@ -166,7 +168,7 @@ impl Pads for Drums {
     }
 
     fn topics(&self) -> &'static [&'static str] {
-        &["own.play"]
+        &["own.play", "own.drums"]
     }
 
     fn open(&mut self, ctx: &mut Ctx) {

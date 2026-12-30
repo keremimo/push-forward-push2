@@ -44,7 +44,7 @@ impl Pads for Chords {
     }
 
     fn topics(&self) -> &'static [&'static str] {
-        &["own.play", "scale"]
+        &["own.play", "scale", "own.slices"]
     }
 
     fn open(&mut self, ctx: &mut Ctx) {
