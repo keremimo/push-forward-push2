@@ -29,7 +29,7 @@ pub trait Page {
     /// for the pads and then for `ui`.
     fn input(&mut self, ctx: &mut Ctx, i: Input) -> bool;
 
-    /// What knob `n` turns. Then it turns, shows large and takes a finger by itself. None: it comes to `input`.
+    /// What knob `n` turns, if `input` did not take the turn. All the rest is done: sending it, and showing it large.
     fn knob(&self, _: &Ctx, _: usize) -> Option<What> {
         None
     }
