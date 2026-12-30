@@ -1,5 +1,6 @@
 //! Which light has which colour.
 
+use crate::keys::{Button, Dir};
 use crate::power::Power;
 use push_draw::{Rgba, palette};
 use push_map::Model;
@@ -72,7 +73,8 @@ fn find(color: u32, from: u8) -> u8 {
     (from..=127).filter(|n| from == 0 || light(*n) > 0).min_by_key(far).unwrap_or(0)
 }
 
-fn light(n: u8) -> u32 {
+/// How much light it gives, 765 at most.
+pub fn light(n: u8) -> u32 {
     let Rgba { r, g, b, .. } = palette::rgb(n);
     u32::from(r) + u32::from(g) + u32::from(b)
 }
@@ -102,9 +104,75 @@ pub fn lamp(cc: u8, lamp: Lamp, color: u8, power: Power) -> (u8, u8) {
     (cc, value)
 }
 
+/// Page, pads and `ui` each set theirs in here. What nobody sets stays off.
+pub struct Lamps {
+    power: Power,
+    lights: Lights,
+}
+
+impl Lamps {
+    pub fn new(power: Power) -> Self {
+        Self { power, lights: Lights { pads: [0; 64], buttons: Button::all().map(|b| (b.cc(), 0)).collect() } }
+    }
+
+    /// For colours that have to be darker then.
+    pub fn power(&self) -> Power {
+        self.power
+    }
+
+    /// From top left. A colour of the palette, 0 is off.
+    pub fn pad(&mut self, col: usize, row: usize, color: u8) {
+        if col < 8 && row < 8 {
+            self.lights.pads[(7 - row) * 8 + col] = color;
+        }
+    }
+
+    /// `color` counts only for those that have one.
+    pub fn set(&mut self, b: Button, on: Lamp, color: u8) {
+        let new = lamp(b.cc(), on, color, self.power);
+        self.lights.buttons.iter_mut().filter(|l| l.0 == new.0).for_each(|l| *l = new);
+    }
+
+    /// It is on, or it can be.
+    pub fn on(&mut self, b: Button, on: bool, color: u8) {
+        self.set(b, if on { Lamp::On } else { Lamp::Low }, color);
+    }
+
+    /// It does something, or it does not.
+    pub fn can(&mut self, b: Button, can: bool) {
+        self.set(b, if can { Lamp::Low } else { Lamp::Off }, WHITE);
+    }
+
+    /// Left, right, up, down.
+    pub fn arrows(&mut self, can: [bool; 4]) {
+        for (dir, can) in [Dir::Left, Dir::Right, Dir::Up, Dir::Down].into_iter().zip(can) {
+            self.can(Button::Arrow(dir), can);
+        }
+    }
+
+    pub fn done(self) -> Lights {
+        self.lights
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn who_sets_nothing_leaves_it_dark() {
+        let mut l = Lamps::new(Power::Usb);
+        l.pad(0, 0, 5);
+        l.pad(7, 7, 6);
+        l.pad(8, 0, 9); // there is none
+        l.on(Button::Mute, true, YELLOW);
+        l.can(Button::Clip, true);
+        l.arrows([true, false, false, false]);
+        let l = l.done();
+        assert_eq!((l.pads[56], l.pads[7], l.pads.iter().filter(|p| **p > 0).count()), (5, 6, 2));
+        let lit: Vec<_> = l.buttons.iter().filter(|b| b.1 > 0).copied().collect();
+        assert_eq!((l.buttons.len(), lit), (65, vec![(44, 6), (60, YELLOW), (113, 6)]));
+    }
 
     #[test]
     fn colours_of_live_as_numbers_of_the_push() {

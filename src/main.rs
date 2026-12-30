@@ -1,4 +1,5 @@
-//! The program: threads that bring news, and one loop that has the `Ui`, the lights and the screen.
+//! The program: threads that bring news, one that plays notes in time, and one loop that has the `Ui`, the lights and the
+//! screen. Notes of the pads go out in the thread that hears them.
 #![forbid(unsafe_code)]
 
 use push_app::live::{self, LiveMsg};
@@ -7,12 +8,16 @@ use push_draw::{Canvas, FRAME_H, FRAME_W, encode, new_frame};
 use push_midi::{Addr, Event, Got, Names, Settled, Source, Stop, kind};
 #[cfg(target_os = "linux")]
 use push_screen::{PUSH_2, Usb, usb_device};
+use push2::ctx::PADS;
 use push2::keys::{self, Input};
 use push2::lights::{Light, Lights};
 use push2::paint::paint;
+use push2::player::{self, Part};
 use push2::plug::{Change, Plug};
-use push2::power::{ASK, Power, limits, power};
-use push2::ui::{Msg, Out, Ui, View};
+use push2::power::{ASK, Power, limits, modes, power};
+use push2::ui::{Msg, Out, Ui};
+use push2::view::View;
+use push2::ways::{self, Hands, Pressure, Sink, Strip};
 use serde_json::Value;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
@@ -31,6 +36,8 @@ const POWER: Duration = Duration::from_secs(5);
 /// Before the next try to reach Live, and between two times that the settings are written.
 const LIVE_PAUSE: Duration = Duration::from_secs(2);
 const SAVE_PAUSE: Duration = Duration::from_secs(1);
+/// All who are connected to our port, as the kernel has it.
+const ALL: Addr = Addr { client: 254, port: 253 };
 
 enum News {
     /// USB, and its MIDI port.
@@ -44,6 +51,27 @@ enum News {
     /// The kernel lost events, the end of a press can be among them.
     Holes(u64),
     End,
+}
+
+/// The port that Live takes as the input of the own track. None: it could not be opened.
+struct Notes(Option<push_midi::Out>);
+
+impl Sink for Notes {
+    fn send(&self, kind: u8, data: [u8; 12]) {
+        if let Some(out) = &self.0 {
+            let _ = out.event(ALL, kind, &data);
+        }
+    }
+}
+
+/// Also when the main loop ends by a mistake of ours: no note hangs.
+struct Quiet(Arc<Hands<Notes>>);
+
+impl Drop for Quiet {
+    fn drop(&mut self) {
+        self.0.put(ways::Table::silent());
+        self.0.silence();
+    }
 }
 
 struct Args {
@@ -100,13 +128,14 @@ fn main() {
     });
     let (save, values) = channel();
     thread::spawn(move || keep(&at.data, &values));
-    let lamps = match push_midi::Out::open(&settled, "Push 2 Out") {
-        Ok(out) => Some(out),
-        Err(e) => {
-            push2::log(format_args!("no lights: {e}"));
-            None
-        }
-    };
+    let open = |port| push_midi::Out::open(&settled, port).inspect_err(|e| push2::log(format_args!("no port {port}: {e}"))).ok();
+    let lamps = open("Push 2 Out");
+    let hands = Arc::new(Hands::new(Notes(open(PADS))));
+    let _quiet = Quiet(hands.clone());
+    let start = Instant::now();
+    let (parts, rx_parts) = channel();
+    let theirs = hands.clone();
+    thread::spawn(move || player::play(&rx_parts, &theirs, start));
     Program {
         ui,
         tx,
@@ -114,6 +143,9 @@ fn main() {
         to_live,
         save,
         lamps,
+        hands,
+        parts,
+        modes: (Pressure::Off, Strip::Off),
         plug: Plug::default(),
         port: None,
         ear: None,
@@ -125,7 +157,7 @@ fn main() {
         asked: Instant::now(),
         dark: false,
         canvas: Canvas::new(FRAME_W, FRAME_H),
-        start: Instant::now(),
+        start,
     }
     .run(&rx);
 }
@@ -166,14 +198,20 @@ impl Drop for Ear {
 }
 
 impl Ear {
-    fn new(n: u64, settled: Arc<Settled>, tx: Sender<News>) -> std::io::Result<Self> {
+    fn new(n: u64, settled: Arc<Settled>, hands: Arc<Hands<Notes>>, tx: Sender<News>) -> std::io::Result<Self> {
         let stop = Arc::new(Stop::new()?);
         let theirs = stop.clone();
         thread::spawn(move || {
             let me = Names { client: Some("Push 2 add-on"), port: "Push 2 In" };
             let mut connected = false;
+            let mut pads = ways::Ear::new(hands.clone());
             push_midi::listen(&settled, me, Source::Named { name: PORT, or: None }, &theirs, |got| {
+                if !matches!(got, Got::Event(_)) {
+                    hands.silence(); // the end of a press can be lost
+                }
                 let news = match got {
+                    // the note first: it is on its way before anybody else gets to know
+                    Got::Event(Event::Fixed { kind, data, .. }) if pads.hear(kind, data) => None,
                     Got::Connected { .. } if std::mem::replace(&mut connected, true) => Some(News::Holes(n)),
                     Got::Connected { .. } => Some(News::Listens(n)),
                     Got::Event(Event::SysEx { bytes, .. }) => power(bytes).map(|p| News::Power(n, p)),
@@ -184,6 +222,7 @@ impl Ear {
                     let _ = tx.send(news);
                 }
             });
+            hands.silence();
         });
         Ok(Self(stop))
     }
@@ -195,6 +234,10 @@ fn hear(e: Event) -> Option<Input> {
     };
     match kind {
         kind::NOTE_ON => keys::note(data[1], data[2]),
+        kind::NOTE_OFF => keys::note(data[1], 0),
+        kind::KEY_PRESS => keys::pressure(data[1], data[2]),
+        kind::CHANNEL_PRESS => Some(Input::PressureAll(data[8] & 0x7F)),
+        kind::PITCH_BEND => Some(keys::strip(i32::from_le_bytes([data[8], data[9], data[10], data[11]]))),
         kind::CONTROLLER => keys::control(data[4], data[8] & 0x7F),
         _ => None,
     }
@@ -207,6 +250,11 @@ struct Program {
     to_live: live::Sender,
     save: Sender<Value>,
     lamps: Option<push_midi::Out>,
+    /// What the pads play. The listener and the player have it too.
+    hands: Arc<Hands<Notes>>,
+    parts: Sender<Part>,
+    /// What the Push 2 was told to send.
+    modes: (Pressure, Strip),
     plug: Plug<Usb>,
     /// Where the lights go.
     port: Option<Addr>,
@@ -252,7 +300,10 @@ impl Program {
         match news {
             News::Live(m) => self.tell(Msg::Live(m)),
             News::Input(ear, i) if ear == self.ears => self.tell(Msg::Input(i)),
-            News::Listens(ear) if ear == self.ears => self.ask_power(),
+            News::Listens(ear) if ear == self.ears => {
+                self.ask_power();
+                self.tell_modes(); // again: right after a plug it can be lost
+            }
             News::Power(ear, p) if ear == self.ears => {
                 self.power = p;
                 self.limit(); // each time: right after a plug it can be lost
@@ -282,7 +333,7 @@ impl Program {
                 push2::log(format_args!("Push 2: here"));
                 (self.port, self.lit) = (port, None);
                 self.ears += 1;
-                self.ear = Ear::new(self.ears, self.settled.clone(), self.tx.clone())
+                self.ear = Ear::new(self.ears, self.settled.clone(), self.hands.clone(), self.tx.clone())
                     .inspect_err(|e| push2::log(format_args!("no buttons: {e}")))
                     .ok();
                 self.power = Power::Usb; // until it says more. First the limits, then the lights
@@ -290,6 +341,7 @@ impl Program {
                     push2::log(format_args!("no lights yet: {e}"));
                 }
                 self.limit();
+                self.tell_modes();
                 self.tell(Msg::Plugged);
             }
             Change::Unplugged => {
@@ -304,9 +356,17 @@ impl Program {
     fn tell(&mut self, m: Msg) {
         for out in self.ui.on(m, self.start.elapsed()) {
             match out {
+                Out::Table(t) => {
+                    self.hands.put(*t);
+                    if self.modes != (t.pressure, t.strip) {
+                        self.modes = (t.pressure, t.strip);
+                        self.tell_modes();
+                    }
+                }
+                Out::Part(p) => _ = self.parts.send(p),
                 Out::Live(push_app::script::ToLive::Line(v)) => self.to_live.send(&v),
                 Out::Live(push_app::script::ToLive::HangUp) => self.to_live.hang_up(),
-                Out::Frame(v) => self.view = Some(v),
+                Out::Frame(v) => self.view = Some(*v),
                 Out::Lights(l) => self.lights = Some(l),
                 Out::Save(v) => _ = self.save.send(v),
             }
@@ -321,6 +381,10 @@ impl Program {
 
     fn limit(&self) {
         limits(self.power).iter().for_each(|m| self.sysex(m));
+    }
+
+    fn tell_modes(&self) {
+        modes(self.modes.0, self.modes.1).iter().for_each(|m| self.sysex(m));
     }
 
     /// Nobody else uses its port: without this, nothing that we send arrives.
@@ -370,7 +434,9 @@ impl Program {
         self.lit = sent.is_ok().then_some(want);
     }
 
+    /// Notes end first, then Live gets the track back, then the lights go off.
     fn end(mut self) {
+        self.tell(Msg::Unplugged);
         if let Some(l) = self.lights.as_ref().map(Lights::off) {
             self.light(l);
         }

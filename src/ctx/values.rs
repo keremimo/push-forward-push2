@@ -1,0 +1,219 @@
+//! All values that a knob or a button can change, in one place: what Live says of them, and what we send. A new one: one
+//! more line in `What` or `Switch`, and the compiler says where it is missing.
+
+use super::own::track_ref;
+use super::{Ask, Ctx};
+use crate::model::{Param, Track};
+use crate::view::Knob;
+use serde_json::{Value, json};
+
+/// What a knob turns. The numbers are Live's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum What {
+    Tempo,
+    Master,
+    Volume(u64),
+    Pan(u64),
+    /// Track, and which send.
+    Send(u64, usize),
+    /// Of the own device.
+    Param(u64),
+}
+
+/// What a button turns on and off.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Switch {
+    Mute(u64),
+    Solo(u64),
+    Metronome,
+    SessionRecord,
+    RecordMode,
+}
+
+fn bpm(v: f64) -> String {
+    format!("{v:.2} BPM")
+}
+
+/// Live's own words for a value it did not tell us yet, as Live 13 writes them. None: we do not know them.
+fn words(what: What, v: f64) -> Option<String> {
+    let db = |zero: f64| (v >= 0.4).then(|| format!("{:.1} dB", (v - zero) * 40. + 0.)); // + 0.: no "-0.0"
+    match what {
+        What::Tempo => Some(bpm(v)),
+        What::Param(_) => None,
+        What::Master | What::Volume(_) => db(0.85),
+        What::Send(..) => db(1.),
+        What::Pan(_) => Some(match (v * 50.).round() as i32 {
+            0 => "C".into(),
+            n if n < 0 => format!("{}L", -n),
+            n => format!("{n}R"),
+        }),
+    }
+}
+
+impl Ctx {
+    /// Any track, by Live's number.
+    pub fn find_track(&self, id: u64) -> Option<&Track> {
+        let t = &self.set.tracks;
+        t.tracks.iter().chain(&t.returns).chain(&t.master).find(|t| t.id == id)
+    }
+
+    fn find_mut(&mut self, id: u64) -> Option<&mut Track> {
+        let t = &mut self.set.tracks;
+        t.tracks.iter_mut().chain(&mut t.returns).chain(&mut t.master).find(|t| t.id == id)
+    }
+
+    /// What Live says of it. None: not there.
+    pub fn param(&self, what: What) -> Option<Param> {
+        match what {
+            What::Tempo => {
+                let v = Some(self.set.transport.tempo).filter(|t| *t > 0.)?;
+                Some(Param { v, min: 20., max: 999., text: bpm(v), enabled: true, ..Param::default() })
+            }
+            What::Master => self.set.tracks.master.as_ref()?.volume.clone(),
+            What::Volume(t) => self.find_track(t)?.volume.clone(),
+            What::Pan(t) => self.find_track(t)?.pan.clone(),
+            What::Send(t, i) => self.find_track(t)?.sends.iter().find(|s| s.index == i).cloned(),
+            What::Param(id) => self.set.device.get()?.params.iter().find(|p| p.id == id).cloned(),
+        }
+    }
+
+    /// How it is called when it stands alone.
+    fn label(&self, what: What) -> String {
+        let track = |id| self.find_track(id).map_or("", |t| t.name.as_str());
+        match what {
+            What::Tempo => "TEMPO".into(),
+            What::Master => "MASTER".into(),
+            What::Volume(t) => format!("{} VOLUME", track(t)),
+            What::Pan(t) => format!("{} PAN", track(t)),
+            What::Send(t, i) => format!("{} SEND {}", track(t), char::from(b'A' + (i % 26) as u8)),
+            What::Param(_) => self.param(what).map_or_else(String::new, |p| p.name),
+        }
+    }
+
+    pub fn turn(&mut self, what: What, steps: i8) {
+        let fine = self.held.is(crate::keys::Button::Shift);
+        let Some(p) = self.param(what) else {
+            return;
+        };
+        if what == What::Tempo {
+            self.turns.add(what, &p, f64::from(steps) * if fine { 0.1 } else { 1. }, self.now);
+        } else {
+            self.turns.turn(what, &p, steps, fine, self.now);
+        }
+    }
+
+    /// The newest value: from the hand, else from Live.
+    pub fn shown(&self, what: What, live: f64) -> f64 {
+        self.turns.shown(what, live, self.now)
+    }
+
+    /// For the screen.
+    pub fn knob(&self, what: What) -> Option<Knob> {
+        let p = self.param(what)?;
+        let v = self.shown(what, p.v);
+        let text = if v == p.v { None } else { words(what, v) };
+        Some(Knob {
+            name: p.name,
+            text: text.unwrap_or(p.text),
+            at: (v - p.min) / (p.max - p.min),
+            middle: p.min == -p.max,
+            on: p.enabled,
+        })
+    }
+
+    /// For the screen, alone on it.
+    pub fn big_knob(&self, what: What) -> Option<Knob> {
+        Some(Knob { name: self.label(what), ..self.knob(what)? })
+    }
+
+    pub(super) fn send_turns(&mut self) {
+        for (what, v) in self.turns.send(self.now) {
+            self.asked.retain(|a| !matches!(a.1, Ask::Turn(w, _) if w == what)); // an answer that is late must not count for this one
+            let v = (v * 1e5).round() / 1e5;
+            let mixer = |track: String, more: Value| {
+                let mut m = json!({"track": track, "turn": true});
+                m.as_object_mut().into_iter().for_each(|m| m.extend(more.as_object().cloned().unwrap_or_default()));
+                ("track", "set", m)
+            };
+            let (ns, cmd, more) = match what {
+                What::Tempo => ("transport", "set_tempo", json!({"v": v})),
+                What::Master => mixer("master".into(), json!({"volume": v})),
+                What::Volume(t) => mixer(track_ref(t), json!({"volume": v})),
+                What::Pan(t) => mixer(track_ref(t), json!({"pan": v})),
+                What::Send(t, i) => mixer(track_ref(t), json!({"send": {"index": i, "value": v}})),
+                What::Param(id) => ("device", "set_param", json!({"param_id": id, "value": v, "turn": true})),
+            };
+            self.ask_as(Ask::Turn(what, v), ns, cmd, more);
+        }
+    }
+
+    /// Live has this value now. Its next word about it can be 2 s away, and the hand goes on from here.
+    pub(super) fn took(&mut self, what: What, v: f64, answer: &Value) {
+        let p = match what {
+            What::Tempo => {
+                self.set.transport.tempo = v;
+                return;
+            }
+            What::Param(id) => {
+                // Live's words for the new value
+                let p = self.set.device.get_mut().and_then(|d| d.params.iter_mut().find(|p| p.id == id));
+                if let (Some(p), Some(new)) = (p, crate::model::param(answer)) {
+                    *p = Param { id, index: p.index, ..new };
+                }
+                return;
+            }
+            What::Master => self.set.tracks.master.as_mut().and_then(|m| m.volume.as_mut()),
+            What::Volume(t) => self.find_mut(t).and_then(|t| t.volume.as_mut()),
+            What::Pan(t) => self.find_mut(t).and_then(|t| t.pan.as_mut()),
+            What::Send(t, i) => self.find_mut(t).and_then(|t| t.sends.iter_mut().find(|s| s.index == i)),
+        };
+        if let Some(p) = p {
+            p.v = v;
+            p.text = words(what, v).unwrap_or_else(|| p.text.clone());
+        }
+    }
+
+    /// None: not there.
+    fn is_on(&mut self, what: Switch) -> Option<&mut bool> {
+        Some(match what {
+            Switch::Mute(t) => &mut self.find_mut(t)?.mute,
+            Switch::Solo(t) => &mut self.find_mut(t)?.solo,
+            Switch::Metronome => &mut self.set.transport.metronome,
+            Switch::SessionRecord => &mut self.set.transport.session_record,
+            Switch::RecordMode => &mut self.set.transport.record_mode,
+        })
+    }
+
+    pub(super) fn set_switch(&mut self, what: Switch, on: bool) {
+        if let Some(state) = self.is_on(what) {
+            *state = on;
+        }
+    }
+
+    /// Counts at once, so that a second press takes it back.
+    pub fn switch(&mut self, what: Switch) {
+        let Some(state) = self.is_on(what) else {
+            return;
+        };
+        *state = !*state;
+        let on = *state;
+        let (ns, more) = match what {
+            Switch::Mute(t) => ("track", json!({"track": track_ref(t), "mute": on})),
+            Switch::Solo(t) => ("track", json!({"track": track_ref(t), "solo": on})),
+            Switch::Metronome => ("transport", json!({"metronome": on})),
+            Switch::SessionRecord => ("transport", json!({"session_record": on})),
+            Switch::RecordMode => ("transport", json!({"record_mode": on})),
+        };
+        self.ask_as(Ask::Switch(what, on), ns, "set", more);
+    }
+
+    /// Live said something that can be from before it had our presses.
+    pub(super) fn switch_again(&mut self) {
+        let open: Vec<_> = self.asked.iter().map(|a| a.1).collect();
+        for ask in open {
+            if let Ask::Switch(what, on) = ask {
+                self.set_switch(what, on);
+            }
+        }
+    }
+}

@@ -7,11 +7,18 @@ pub fn log(line: std::fmt::Arguments) {
     let _ = writeln!(std::io::stderr(), "{line}");
 }
 
+pub mod clock;
+pub mod ctx;
 pub mod keys;
 pub mod lights;
 pub mod model;
+pub mod pads;
+pub mod pages;
 pub mod paint;
+pub mod player;
 pub mod plug;
 pub mod power;
 pub mod turn;
 pub mod ui;
+pub mod view;
+pub mod ways;

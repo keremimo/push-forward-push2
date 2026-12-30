@@ -123,7 +123,7 @@ mod tests {
 
     fn param(min: f64, max: f64) -> Param {
         let v = (min + max) / 2.;
-        Param { index: 0, name: "".into(), v, min, max, text: "".into(), whole: false, enabled: true }
+        Param { v, min, max, enabled: true, ..Param::default() }
     }
 
     fn close(a: f64, b: f64) {

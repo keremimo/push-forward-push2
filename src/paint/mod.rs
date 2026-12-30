@@ -1,6 +1,12 @@
-//! The picture, 960 x 160. From the top: what the upper buttons do, a line about the Set, the knobs, the tracks.
+//! The picture, 960 x 160. From the top: what the upper buttons do, a line about the Set, the knobs, the tracks. One file
+//! for each body, and here what they share.
 
-use crate::ui::{Body, DeviceView, Knob, MixView, Name, View};
+mod choices;
+mod device;
+mod mix;
+pub mod notes;
+
+use crate::view::{Body, Knob, Name, View};
 use push_draw::{Canvas, Rgba, text};
 use std::f64::consts::PI;
 
@@ -30,7 +36,7 @@ const fn rgb(r: u8, g: u8, b: u8) -> Rgba {
     Rgba { r, g, b, a: 255 }
 }
 
-fn mix(a: Rgba, b: Rgba, t: f64) -> Rgba {
+fn blend(a: Rgba, b: Rgba, t: f64) -> Rgba {
     let part = |a: u8, b: u8| (f64::from(a) + (f64::from(b) - f64::from(a)) * t).round() as u8;
     rgb(part(a.r, b.r), part(a.g, b.g), part(a.b, b.b))
 }
@@ -43,10 +49,17 @@ fn light(c: Rgba) -> f64 {
 fn of_track(color: u32) -> Rgba {
     let [_, r, g, b] = color.to_be_bytes();
     let c = rgb(r, g, b);
-    if light(c) < 70. { mix(c, WHITE, 0.4) } else { c }
+    if light(c) < 70. { blend(c, WHITE, 0.4) } else { c }
 }
 
-struct Pen<'a>(&'a mut Canvas);
+/// Draws on the picture.
+pub struct Pen<'a>(&'a mut Canvas);
+
+impl<'a> Pen<'a> {
+    pub fn new(c: &'a mut Canvas) -> Self {
+        Self(c)
+    }
+}
 
 impl Pen<'_> {
     /// Its middle at `x`, whole letters only, not wider than a column.
@@ -75,7 +88,7 @@ impl Pen<'_> {
                 let at = (angle + END) / (2. * END);
                 let color = if a <= at && at <= b && a < b { c } else { RULE };
                 let under = self.0.get(cx + x, cy + y);
-                self.0.set(cx + x, cy + y, mix(under, color, cover));
+                self.0.set(cx + x, cy + y, blend(under, color, cover));
             }
         }
     }
@@ -87,7 +100,7 @@ fn center(column: usize) -> i32 {
 }
 
 pub fn paint(c: &mut Canvas, v: &View) {
-    let mut p = Pen(c);
+    let mut p = Pen::new(c);
     p.0.fill(0, 0, W, H, GROUND);
     match &v.body {
         Body::Say(s) => {
@@ -97,10 +110,14 @@ pub fn paint(c: &mut Canvas, v: &View) {
             }
             return;
         }
-        Body::Mix(m) => mixer(&mut p, m),
-        Body::Device(d) => device(&mut p, d),
+        Body::Mix(m) => mix::draw(&mut p, m),
+        Body::Device(d) => device::draw(&mut p, d),
+        Body::Choices(c) => choices::draw(&mut p, c),
     }
     about(&mut p, v);
+    if let Some((k, column)) = &v.big {
+        big(&mut p, k, *column);
+    }
 }
 
 fn say(p: &mut Pen, s: &str) {
@@ -121,47 +138,10 @@ fn about(p: &mut Pen, v: &View) {
         p.left(COLUMN + 6, STATUS, &format!("MASTER {}", m.text), 16, DIM);
     }
     p.left(2 * COLUMN + 6, STATUS, &format!("SCENES {}-{}", v.scene + 1, v.scene + 8), 15, DIM);
-    if let Some(note) = v.note {
-        p.left(570, STATUS, note, 38, AMBER); // up to MORE IN LIVE
-    }
-    if v.more {
-        p.left(7 * COLUMN + 6, STATUS, "MORE IN LIVE", 15, AMBER);
-    }
-}
-
-fn mixer(p: &mut Pen, m: &MixView) {
-    tabs(p, m.modes.iter().map(String::as_str), Some(m.mode));
-    for (i, column) in m.columns.iter().enumerate().take(8) {
-        let t = &column.track;
-        let state = [("MUTE", t.mute, YELLOW), ("SOLO", t.solo, SKY)];
-        for (x, (word, on, color)) in [-24, 24].into_iter().zip(state) {
-            if on {
-                p.middle(center(i) + x, 52, 1, word, color);
-            }
-        }
-        if let Some(k) = &column.knob {
-            knob(p, i, k, of_track(t.color));
-        }
-        name(p, i, t);
-    }
-}
-
-fn device(p: &mut Pen, d: &DeviceView) {
-    tabs(p, d.devices.iter().map(String::as_str), d.picked);
-    let (word, color) = if d.locked { ("LOCKED", AMBER) } else { ("FOLLOWS PUSH 3", SKY) };
-    p.left(3 * COLUMN + 6, STATUS, word, 15, color);
-    if d.banks > 0 {
-        p.left(4 * COLUMN + 6, STATUS, &format!("BANK {}/{}", d.bank + 1, d.banks), 15, DIM);
-    }
-    if let Some(none) = d.none {
-        text::draw_scaled(p.0, (W - text::width_scaled(none, BIG)) / 2, 92, BIG, none, DIM);
-    }
-    for (i, k) in d.knobs.iter().enumerate().take(8) {
-        p.middle(center(i), 52, 1, &k.name, INK);
-        knob(p, i, k, SKY);
-    }
-    for (i, t) in d.tracks.iter().enumerate().take(8) {
-        name(p, i, t);
+    // no lights is worse than all else, dim ones are not
+    let dark = v.note.filter(|n| n.starts_with("LIGHTS OFF"));
+    if let Some(line) = dark.or(v.said.as_deref()).or(v.note) {
+        p.left(570, STATUS, line, 54, AMBER);
     }
 }
 
@@ -185,10 +165,33 @@ fn knob(p: &mut Pen, column: usize, k: &Knob, color: Rgba) {
     p.middle(center(column), base, scale, &k.text, if k.on { WHITE } else { DIM });
 }
 
+/// The knob that a finger is on, over its neighbours. `column`: where it is. None: at the side, so in the middle.
+fn big(p: &mut Pen, k: &Knob, column: Option<usize>) {
+    const WIDE: i32 = 3 * COLUMN - 2 * GAP;
+    const TOP: i32 = 38;
+    const HIGH: i32 = 98;
+    let middle = column.map_or(W / 2, center);
+    let x = (middle - WIDE / 2).clamp(GAP, W - WIDE - GAP);
+    p.0.fill(x, TOP, WIDE, HIGH, INK);
+    p.0.fill(x + 2, TOP + 2, WIDE - 4, HIGH - 4, GROUND);
+    let mut line = |base, scale: i32, s: &str, c| {
+        let s = text::truncate(s, ((WIDE - 16) / (LETTER * scale)) as usize);
+        text::draw_scaled(p.0, x + (WIDE - text::width_scaled(&s, scale)) / 2, base, scale, &s, c);
+    };
+    line(TOP + 26, BIG, &k.name, INK);
+    let scale = if k.text.len() <= 11 { 4 } else { 2 };
+    line(TOP + 72, scale, &k.text, if k.on { WHITE } else { DIM });
+    let at = if k.at.is_finite() { k.at.clamp(0., 1.) } else { 0. };
+    let (from, to) = if k.middle { (at.min(0.5), at.max(0.5)) } else { (0., at) };
+    let bar = |v: f64| (v * f64::from(WIDE - 24)).round() as i32;
+    p.0.fill(x + 12, TOP + 84, WIDE - 24, 5, RULE);
+    p.0.fill(x + 12 + bar(from), TOP + 84, (bar(to) - bar(from)).max(2), 5, if k.on { SKY } else { DIM });
+}
+
 /// A track, above its button.
 fn name(p: &mut Pen, column: usize, t: &Name) {
     let (x, color) = (column as i32 * COLUMN + GAP, of_track(t.color));
-    let color = if t.mute { mix(color, GROUND, 0.6) } else { color };
+    let color = if t.mute { blend(color, GROUND, 0.6) } else { color };
     p.0.fill(x, 138, COLUMN - 2 * GAP, if t.picked { H - 138 } else { 3 }, color);
     let ink = match t {
         _ if t.picked && light(color) > 90. => BLACK,
@@ -200,5 +203,4 @@ fn name(p: &mut Pen, column: usize, t: &Name) {
 }
 
 #[cfg(test)]
-#[path = "paint_tests.rs"]
 mod tests;

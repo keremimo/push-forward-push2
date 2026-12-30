@@ -42,7 +42,12 @@ fn main() -> Result<()> {
     }
 }
 
-fn hear(s: &Arc<Settled>, port: &'static str, from: &'static str, mut on: impl FnMut(u8, [u8; 12]) + Send + 'static) -> Result<Arc<Stop>> {
+fn hear(
+    s: &Arc<Settled>,
+    port: &'static str,
+    from: &'static str,
+    mut on: impl FnMut(u8, [u8; 12]) + Send + 'static,
+) -> Result<Arc<Stop>> {
     let (stop, s) = (Arc::new(Stop::new()?), s.clone());
     let theirs = stop.clone();
     spawn(move || {
@@ -88,8 +93,16 @@ fn delay() -> Result<()> {
     }
     for (name, list) in ["straight", "through us"].iter().zip(&mut took) {
         list.sort();
-        let at = |part: usize| list.get((list.len() * part / 1000).min(list.len().saturating_sub(1))).copied().unwrap_or_default();
-        println!("{name}: {} notes, middle {:?}, 99 % {:?}, 99.9 % {:?}, longest {:?}", list.len(), at(500), at(990), at(999), at(1000));
+        let at =
+            |part: usize| list.get((list.len() * part / 1000).min(list.len().saturating_sub(1))).copied().unwrap_or_default();
+        println!(
+            "{name}: {} notes, middle {:?}, 99 % {:?}, 99.9 % {:?}, longest {:?}",
+            list.len(),
+            at(500),
+            at(990),
+            at(999),
+            at(1000)
+        );
     }
     Ok(())
 }
@@ -157,8 +170,13 @@ fn beat() -> Result<()> {
     offs.sort_by(f64::total_cmp);
     let (mid, ms) = (offs[offs.len() / 2], 60_000.0 / tempo);
     println!("answer: middle {:?}, 99 % {:?}", answers[answers.len() / 2], answers[answers.len() * 99 / 100]);
-    println!("beat at {tempo} BPM, from the middle: {:.1} ms to {:.1} ms, 90 % within {:.1} to {:.1} ms", (offs[0] - mid) * ms,
-        (offs[offs.len() - 1] - mid) * ms, (offs[offs.len() / 20] - mid) * ms, (offs[offs.len() * 19 / 20] - mid) * ms);
+    println!(
+        "beat at {tempo} BPM, from the middle: {:.1} ms to {:.1} ms, 90 % within {:.1} to {:.1} ms",
+        (offs[0] - mid) * ms,
+        (offs[offs.len() - 1] - mid) * ms,
+        (offs[offs.len() / 20] - mid) * ms,
+        (offs[offs.len() * 19 / 20] - mid) * ms
+    );
     let (first, last) = points.split_at(points.len() / 2);
     let mean = |p: &[(f64, f64)]| p.iter().map(off).sum::<f64>() / p.len() as f64;
     println!("drift in 10 s: {:.2} ms", (mean(last) - mean(first)) * ms);
