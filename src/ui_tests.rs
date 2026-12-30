@@ -482,3 +482,251 @@ fn the_track_of_the_push_3_is_marked_until_one_is_picked() {
     b.topic("tracks", v);
     assert_eq!(picked(&b), Some(1));
 }
+
+const DEVICES: [&str; 3] = ["Serum 2", "EQ Eight", "Reverb"];
+
+fn param(i: usize) -> Value {
+    json!({"i": i, "name": if i == 0 { "Device On".into() } else { format!("P{i}") }, "v": 0.5, "min": 0.0, "max": 1.0,
+           "display": format!("{i} %"), "quantized": false, "enabled": true})
+}
+
+fn device(track: usize, device: usize, name: &str, params: usize) -> Value {
+    json!({"track": track, "device": device, "name": name, "total": params,
+           "params": (0..params).map(param).collect::<Vec<_>>()})
+}
+
+fn names(names: &[&str]) -> Value {
+    json!({"devices": names.iter().enumerate().map(|(i, n)| json!({"i": i, "name": n})).collect::<Vec<_>>()})
+}
+
+fn page(b: &Bench) -> &DeviceView {
+    match &b.view.as_ref().unwrap().body {
+        Body::Device(d) => d,
+        other => panic!("{other:?}"),
+    }
+}
+
+fn knobs(b: &Bench) -> String {
+    page(b).knobs.iter().map(|k| k.name.as_str()).collect::<Vec<_>>().join(" ")
+}
+
+fn error(id: u64, code: &str) -> LiveMsg {
+    LiveMsg::Line(json!({"id": id, "ok": false, "error": code}))
+}
+
+impl Bench {
+    /// The Device page, with the first device of track 0 selected on the Push 3.
+    fn following() -> Self {
+        let mut b = Self::ready();
+        let mut v = tracks(12, 2);
+        v["selected"] = 0.into();
+        b.topic("tracks", v);
+        let sent = b.all(Msg::Input(Input::Device));
+        assert_eq!(sent[0].1, json!({"cmd": "subscribe", "topics": ["device"]}));
+        assert_eq!(sent[1].1, json!({"ns": "device", "cmd": "list", "track": 0}));
+        b.answer(sent[1].0, names(&DEVICES));
+        b.topic("device", device(0, 0, "Serum 2", 20));
+        b
+    }
+
+    /// Device 1 of track 0, picked here. The number of the open question for its parameters.
+    fn locked() -> (Self, u64) {
+        let mut b = Self::following();
+        let sent = b.all(Msg::Input(Input::Upper(1)));
+        let want = [
+            json!({"cmd": "unsubscribe", "topics": ["device"]}),
+            json!({"ns": "device", "cmd": "params", "track": 0, "device": 1, "offset": 0, "count": 128}),
+        ];
+        assert_eq!(sent.iter().map(|s| s.1.clone()).collect::<Vec<_>>(), want);
+        (b, sent[1].0)
+    }
+
+    /// The numbers of these questions.
+    fn asked(sent: &[(u64, Value)], cmd: &str) -> Vec<u64> {
+        sent.iter().filter(|s| s.1["cmd"] == cmd).map(|s| s.0).collect()
+    }
+
+    fn wait_all(&mut self, ms: u64) -> Vec<(u64, Value)> {
+        self.now += Duration::from_millis(ms);
+        self.all(Msg::Tick)
+    }
+}
+
+#[test]
+fn the_device_page_follows_the_push_3() {
+    let mut b = Bench::following();
+    let p = page(&b);
+    assert_eq!((p.devices.join(","), p.picked, p.locked), (DEVICES.join(","), Some(0), false));
+    assert_eq!((p.bank, p.banks), (0, 3)); // 19 without "Device On"
+    assert_eq!(knobs(&b), "P1 P2 P3 P4 P5 P6 P7 P8");
+    assert_eq!(
+        b.press(Input::Knob { n: 2, steps: 2 }),
+        [json!({"ns": "device", "cmd": "set_param", "track": 0, "device": 0, "index": 3, "value": 0.51})]
+    );
+    b.topic("device", device(4, 1, "Drums", 3));
+    assert_eq!((knobs(&b).as_str(), page(&b).banks), ("P1 P2", 1));
+    // away from the page: no topic
+    assert_eq!(b.press(Input::Mix), [json!({"cmd": "unsubscribe", "topics": ["device"]})]);
+}
+
+#[test]
+fn the_names_of_the_devices_are_asked_once_a_second() {
+    let mut b = Bench::following();
+    assert!(Bench::asked(&b.wait_all(999), "list").is_empty());
+    let sent = Bench::asked(&b.wait_all(1), "list");
+    assert_eq!(sent.len(), 1);
+    assert!(Bench::asked(&b.wait_all(1000), "list").is_empty()); // not answered yet
+    let again = b.all(Msg::Live(LiveMsg::Line(json!({"id": sent[0], "ok": true, "data": names(&["Other"])}))));
+    assert_eq!(page(&b).devices, ["Other"]);
+    // another track: at once, and the old answer counts no more
+    let old = Bench::asked(&again, "list")[0];
+    let mut v = tracks(12, 2);
+    v["selected"] = 3.into();
+    let new = b.all(Msg::Live(LiveMsg::Line(json!({"topic": "tracks", "data": v}))));
+    assert_eq!(new[0].1, json!({"ns": "device", "cmd": "list", "track": 3}));
+    assert!(page(&b).devices.is_empty());
+    b.answer(old, names(&DEVICES));
+    assert!(page(&b).devices.is_empty());
+    b.answer(new[0].0, names(&["Drums"]));
+    assert_eq!(page(&b).devices, ["Drums"]);
+}
+
+#[test]
+fn banks_have_eight_and_end() {
+    let mut b = Bench::following();
+    b.press(Input::Page(Dir::Left));
+    assert_eq!(page(&b).bank, 0);
+    b.press(Input::Page(Dir::Right));
+    assert_eq!(knobs(&b), "P9 P10 P11 P12 P13 P14 P15 P16");
+    b.press(Input::Page(Dir::Right));
+    b.press(Input::Page(Dir::Right));
+    assert_eq!((page(&b).bank, knobs(&b).as_str()), (2, "P17 P18 P19"));
+    assert_eq!(b.press(Input::Knob { n: 3, steps: 1 }), [] as [Value; 0]);
+    assert_eq!(b.press(Input::Knob { n: 0, steps: 2 })[0]["index"], 17);
+    b.topic("device", device(0, 2, "Reverb", 20)); // another device: from its start
+    assert_eq!(page(&b).bank, 0);
+}
+
+#[test]
+fn an_upper_button_locks_a_device() {
+    let (mut b, id) = Bench::locked();
+    assert!(page(&b).knobs.is_empty() && !page(&b).none); // not those of the other device
+    assert_eq!(b.press(Input::Knob { n: 0, steps: 2 }), [] as [Value; 0]);
+    b.answer(id, device(0, 1, "EQ Eight", 5));
+    let p = page(&b);
+    assert_eq!((p.picked, p.locked, knobs(&b).as_str()), (Some(1), true, "P1 P2 P3 P4"));
+    let sent = b.press(Input::Knob { n: 0, steps: 2 });
+    let want = json!({"ns": "device", "cmd": "set_param", "track": 0, "device": 1, "index": 1, "value": 0.51});
+    assert_eq!(sent, [want]);
+    assert_eq!(b.press(Input::Upper(3)), [] as [Value; 0]); // there are 3
+    // what the Push 3 does is not our business
+    let mut v = tracks(12, 2);
+    v["selected"] = 7.into();
+    b.topic("tracks", v);
+    assert_eq!(page(&b).picked, Some(1));
+}
+
+#[test]
+fn a_locked_device_is_asked_twice_a_second_and_never_two_times_at_once() {
+    let (mut b, id) = Bench::locked();
+    b.wait_all(100);
+    b.answer(id, device(0, 1, "EQ Eight", 5));
+    assert!(Bench::asked(&b.wait_all(399), "params").is_empty());
+    let id = Bench::asked(&b.wait_all(1), "params");
+    assert_eq!(id.len(), 1);
+    assert!(Bench::asked(&b.wait_all(600), "params").is_empty());
+    b.answer(id[0], device(0, 1, "EQ Eight", 5));
+    b.press(Input::Mix);
+    assert!(Bench::asked(&b.wait_all(2000), "params").is_empty());
+}
+
+#[test]
+fn a_lower_button_locks_the_first_device_of_a_track() {
+    let mut b = Bench::following();
+    b.press(Input::Arrow(Dir::Right));
+    let sent = b.all(Msg::Input(Input::Lower(2)));
+    let list = Bench::asked(&sent, "list");
+    assert_eq!(sent.last().unwrap().1, json!({"ns": "device", "cmd": "list", "track": 3}));
+    assert!(sent.iter().all(|s| s.1["cmd"] != "select"));
+    let sent = b.live(LiveMsg::Line(json!({"id": list[0], "ok": true, "data": names(&["Kick"])})));
+    assert_eq!(sent, [json!({"ns": "device", "cmd": "params", "track": 3, "device": 0, "offset": 0, "count": 128})]);
+    assert!(page(&b).tracks[2].picked && page(&b).locked);
+    // a track with nothing on it
+    let list = Bench::asked(&b.all(Msg::Input(Input::Lower(4))), "list");
+    b.answer(list[0], names(&[]));
+    assert!(Bench::asked(&b.wait_all(600), "params").is_empty());
+    assert_eq!((page(&b).knobs.len(), page(&b).picked, page(&b).locked, page(&b).none), (0, None, true, true));
+}
+
+#[test]
+fn shift_and_device_follow_again() {
+    let (mut b, id) = Bench::locked();
+    b.answer(id, device(0, 1, "EQ Eight", 5));
+    b.press(Input::Shift(true));
+    assert_eq!(b.press(Input::Device), [json!({"cmd": "subscribe", "topics": ["device"]})]);
+    assert!(page(&b).knobs.is_empty() && !page(&b).locked);
+    b.topic("device", device(0, 0, "Serum 2", 20));
+    assert_eq!((page(&b).locked, page(&b).picked), (false, Some(0)));
+}
+
+#[test]
+fn no_device() {
+    let mut b = Bench::following();
+    assert!(!page(&b).none);
+    b.topic("device", json!({"track": 0, "device": -1}));
+    assert!(page(&b).none);
+    assert_eq!((page(&b).knobs.len(), page(&b).picked, page(&b).banks), (0, None, 0));
+    assert_eq!(b.press(Input::Knob { n: 0, steps: 1 }), [] as [Value; 0]);
+}
+
+/// The names in Live move with their tracks and devices: a knob must never turn the one that came in their place.
+#[test]
+fn a_locked_device_that_is_gone_is_let_go() {
+    let let_go = |what: &str, act: &dyn Fn(&mut Bench, u64)| {
+        let (mut b, id) = Bench::locked();
+        b.answer(id, device(0, 1, "EQ Eight", 5));
+        let id = Bench::asked(&b.wait_all(500), "params")[0];
+        b.press(Input::Knob { n: 0, steps: 2 });
+        b.press(Input::Knob { n: 0, steps: 2 }); // waits
+        act(&mut b, id);
+        assert!(!page(&b).locked, "{what}");
+        assert!(page(&b).knobs.is_empty(), "{what}");
+        assert!(Bench::asked(&b.wait_all(1000), "set_param").is_empty(), "{what}");
+    };
+    let_go("another device in its place", &|b, id| drop(b.answer(id, device(0, 1, "Reverb", 9))));
+    let_go("no such device", &|b, id| drop(b.live(error(id, "bad_device"))));
+    let_go("no such track", &|b, id| drop(b.live(error(id, "bad_track"))));
+    let_go("another track in its place", &|b, _| {
+        let mut v = tracks(12, 2);
+        v["tracks"][0]["name"] = "New".into();
+        b.topic("tracks", v);
+    });
+    let_go("fewer tracks", &|b, _| drop(b.topic("tracks", tracks(0, 0))));
+    let_go("the list has another name", &|b, _| {
+        let id = Bench::asked(&b.wait_all(1000), "list")[0];
+        b.answer(id, names(&["Serum 2", "Reverb"]));
+    });
+}
+
+#[test]
+fn the_answer_of_a_turned_knob_has_the_new_words() {
+    let mut b = Bench::following();
+    let id = b.all(Msg::Input(Input::Knob { n: 0, steps: 20 }))[0].0;
+    let mut p = param(1);
+    (p["v"], p["display"]) = (0.6.into(), "9 kHz".into());
+    b.answer(id, p);
+    assert_eq!((page(&b).knobs[0].text.as_str(), page(&b).knobs[0].at), ("9 kHz", 0.6));
+}
+
+#[test]
+fn a_lock_outlives_a_loose_cable_but_not_live() {
+    let (mut b, _) = Bench::locked();
+    b.on(Msg::Unplugged);
+    b.on(Msg::Plugged);
+    b.set(12, 10);
+    assert!(page(&b).locked && page(&b).knobs.is_empty());
+    b.live(LiveMsg::Lost);
+    b.live(LiveMsg::Up("0.6.3".into()));
+    b.set(12, 10);
+    assert!(!page(&b).locked);
+}

@@ -1,5 +1,5 @@
 use super::*;
-use crate::ui::{Body, Column, Knob, MixView, Name, View};
+use crate::ui::{Body, Column, DeviceView, Knob, MixView, Name, View};
 use std::fs::File;
 use std::io::BufWriter;
 
@@ -23,6 +23,21 @@ fn mix(columns: usize, text: &str) -> View {
         Column { track: name(text, i), knob: (i != 5).then_some(k) }
     };
     view(Body::Mix(MixView { modes, mode: 0, columns: (0..columns).map(column).collect() }))
+}
+
+fn device(knobs: usize, text: &str) -> View {
+    let words = ["1.2 kHz", "34 %", "0.0", "Low Pass 24 dB", "-12.5 dB", "On", "Off", "1/16"];
+    let knob = |i: usize| knob(if text.is_empty() { "Cutoff" } else { text }, words[i % 8], i as f64 / 7.);
+    view(Body::Device(DeviceView {
+        devices: if knobs == 0 { vec![] } else { vec!["Serum 2".into(), "EQ Eight".into(), text.into()] },
+        picked: (knobs > 0).then_some(1),
+        bank: 0,
+        banks: knobs.div_ceil(8) * 3,
+        none: knobs == 0,
+        locked: knobs > 1,
+        knobs: (0..knobs).map(knob).collect(),
+        tracks: (0..4).map(|i| name("3-Audio", i)).collect(),
+    }))
 }
 
 fn draw(v: &View) -> Canvas {
@@ -53,6 +68,17 @@ fn mix_columns_do_not_overlap() {
             columns_are_apart(&draw(&mix(columns, text)), &empty, text);
         }
     }
+}
+
+#[test]
+fn device_columns_do_not_overlap() {
+    let empty = draw(&mix(0, ""));
+    for knobs in [1, 8] {
+        for text in ["Filter 1 Freq", LONG] {
+            columns_are_apart(&draw(&device(knobs, text)), &empty, text);
+        }
+    }
+    assert!(draw(&device(1, "")).pixels() != draw(&device(2, "")).pixels());
 }
 
 #[test]
@@ -92,6 +118,9 @@ fn pages() {
         ("mix", mix(8, "1-Serum 2")),
         ("mix-long", mix(8, LONG)),
         ("mix-three", mix(3, "3-Audio")),
+        ("device", device(8, "Filter 1 Freq")),
+        ("device-long", device(8, LONG)),
+        ("device-none", device(0, "")),
         ("away", view(Body::Say("LIVE IS NOT THERE"))),
         ("old", view(Body::Say("UPDATE PUSHFORWARD, THEN RESTART LIVE"))),
     ] {

@@ -1,6 +1,6 @@
 //! The picture, 960 x 160. From the top: what the upper buttons do, a line about the Set, the knobs, the tracks.
 
-use crate::ui::{Body, Knob, MixView, Name, View};
+use crate::ui::{Body, DeviceView, Knob, MixView, Name, View};
 use push_draw::{Canvas, Rgba, text};
 use std::f64::consts::PI;
 
@@ -13,6 +13,9 @@ const GAP: i32 = 2;
 const LETTER: i32 = 7;
 /// Big letters are for the values.
 const BIG: i32 = 2;
+/// The line that its letters stand on.
+const STATUS: i32 = 33;
+const NONE: &str = "NO DEVICE";
 
 const GROUND: Rgba = rgb(8, 10, 12);
 const RULE: Rgba = rgb(0x2a, 0x30, 0x36);
@@ -93,6 +96,7 @@ pub fn paint(c: &mut Canvas, v: &View) {
             return;
         }
         Body::Mix(m) => mixer(&mut p, m),
+        Body::Device(d) => device(&mut p, d),
     }
     about(&mut p, v);
 }
@@ -108,16 +112,15 @@ fn say(p: &mut Pen, s: &str) {
 
 /// The line about the Set.
 fn about(p: &mut Pen, v: &View) {
-    const BASE: i32 = 33;
     if v.tempo > 0. {
-        p.left(6, BASE, &format!("{:.2} BPM", v.tempo.min(999.)), 15, DIM);
+        p.left(6, STATUS, &format!("{:.2} BPM", v.tempo.min(999.)), 15, DIM);
     }
     if let Some(m) = &v.master {
-        p.left(COLUMN + 6, BASE, &format!("MASTER {}", m.text), 16, DIM);
+        p.left(COLUMN + 6, STATUS, &format!("MASTER {}", m.text), 16, DIM);
     }
-    p.left(2 * COLUMN + 6, BASE, &format!("SCENES {}-{}", v.scene + 1, v.scene + 8), 15, DIM);
+    p.left(2 * COLUMN + 6, STATUS, &format!("SCENES {}-{}", v.scene + 1, v.scene + 8), 15, DIM);
     if v.more {
-        p.left(7 * COLUMN + 6, BASE, "MORE IN LIVE", 15, AMBER);
+        p.left(7 * COLUMN + 6, STATUS, "MORE IN LIVE", 15, AMBER);
     }
 }
 
@@ -134,6 +137,25 @@ fn mixer(p: &mut Pen, m: &MixView) {
         if let Some(k) = &column.knob {
             knob(p, i, k, of_track(t.color));
         }
+        name(p, i, t);
+    }
+}
+
+fn device(p: &mut Pen, d: &DeviceView) {
+    tabs(p, d.devices.iter().map(String::as_str), d.picked);
+    let (word, color) = if d.locked { ("LOCKED", AMBER) } else { ("FOLLOWS PUSH 3", SKY) };
+    p.left(3 * COLUMN + 6, STATUS, word, 15, color);
+    if d.banks > 0 {
+        p.left(4 * COLUMN + 6, STATUS, &format!("BANK {}/{}", d.bank + 1, d.banks), 15, DIM);
+    }
+    if d.none {
+        text::draw_scaled(p.0, (W - text::width_scaled(NONE, BIG)) / 2, 92, BIG, NONE, DIM);
+    }
+    for (i, k) in d.knobs.iter().enumerate().take(8) {
+        p.middle(center(i), 52, 1, &k.name, INK);
+        knob(p, i, k, SKY);
+    }
+    for (i, t) in d.tracks.iter().enumerate().take(8) {
         name(p, i, t);
     }
 }

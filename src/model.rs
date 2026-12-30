@@ -92,8 +92,8 @@ fn count(v: &Value) -> usize {
     v.as_u64().and_then(|n| usize::try_from(n).ok()).unwrap_or(0)
 }
 
-/// None: no value, or no range to turn it in.
-fn param(v: &Value) -> Option<Param> {
+/// None: no value, or no range to turn it in. Also the answer of `device.set_param`.
+pub fn param(v: &Value) -> Option<Param> {
     let (min, max) = (v["min"].as_f64()?, v["max"].as_f64()?);
     if max <= min {
         return None;
@@ -171,6 +171,11 @@ pub fn selected(v: &Value) -> Option<Selected> {
     let (track, device) = (number(&v["track"])?, number(&v["device"])?);
     let (name, params) = params(v);
     Some(Selected { track, device, name, params })
+}
+
+/// Answer of `device.list`: their names.
+pub fn devices(v: &Value) -> Vec<String> {
+    list(&v["devices"]).iter().map(|d| text(&d["name"])).collect()
 }
 
 /// Answer of `device.params`: the name of the device, and its parameters.
@@ -332,6 +337,12 @@ mod tests {
         whole["quantized"] = true.into();
         let (name, all) = params(&json!({"name": "Filter", "total": 2, "params": [cutoff(), whole]}));
         assert_eq!((name.as_str(), all.len(), all[0].whole, all[1].whole), ("Filter", 2, false, true));
+    }
+
+    #[test]
+    fn the_answer_of_device_list() {
+        assert_eq!(devices(&json!({"devices": [{"i": 0, "name": "Bläser"}, {}]})), ["Blaser", ""]);
+        assert!(devices(&Value::Null).is_empty());
     }
 
     #[test]

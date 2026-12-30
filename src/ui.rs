@@ -6,7 +6,7 @@ use crate::lights::{self, BLUE, GREEN, Lamp, Lights, RED, WHITE, YELLOW, lamp};
 use crate::model::{self, Grid, Param, Play, Track, Transport};
 use crate::turn::Turns;
 use push_app::LiveMsg;
-use push_app::script::{Heard, Script, State, ToLive};
+use push_app::script::{Heard, Refused, Script, State, ToLive};
 use push_map::buttons as b;
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -20,6 +20,9 @@ const PRESSED: Duration = Duration::from_secs(1);
 /// In one turn: lit and dim.
 const PULSE: u128 = 500;
 const BLINK: u128 = 125;
+/// Between two questions about the devices of a track, and about the values of a locked device.
+const LIST: Duration = Duration::from_secs(1);
+const VALUES: Duration = Duration::from_millis(500);
 
 pub enum Msg {
     /// Also after buttons may have been lost: all is sent again.
@@ -61,6 +64,7 @@ pub enum Body {
     /// Nothing else can be shown.
     Say(&'static str),
     Mix(MixView),
+    Device(DeviceView),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -70,6 +74,20 @@ pub struct MixView {
     pub mode: usize,
     /// 8 at most.
     pub columns: Vec<Column>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct DeviceView {
+    /// 8 at most, among them the one that is picked.
+    pub devices: Vec<String>,
+    pub picked: Option<usize>,
+    pub bank: usize,
+    pub banks: usize,
+    /// There is no device. False while we wait for Live's answer.
+    pub none: bool,
+    pub locked: bool,
+    pub knobs: Vec<Knob>,
+    pub tracks: Vec<Name>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -108,6 +126,60 @@ enum What {
     Volume(usize),
     Pan(usize),
     Send(usize, usize),
+    Param { track: usize, device: usize, index: usize },
+}
+
+/// Which device the Device page shows.
+#[derive(Clone, Debug, PartialEq)]
+enum Target {
+    /// The one that is selected on the Push 3.
+    Follow,
+    /// This one. Live knows it only by its place, so the names say if another one came there.
+    Locked {
+        track: usize,
+        track_name: String,
+        device: usize,
+        /// None until Live said it.
+        name: Option<String>,
+    },
+}
+
+/// The device on the knobs.
+#[derive(Default)]
+struct Shown {
+    /// Track, device and name.
+    at: Option<(usize, usize, String)>,
+    /// Without "Device On".
+    params: Vec<Param>,
+    bank: usize,
+    /// Live said that no device is selected.
+    none: bool,
+}
+
+impl Shown {
+    fn banks(&self) -> usize {
+        self.params.len().div_ceil(EIGHT)
+    }
+
+    /// Another device starts at its first bank. True: it is another one.
+    fn put(&mut self, at: (usize, usize, String), params: Vec<Param>) -> bool {
+        let new = self.at.as_ref() != Some(&at);
+        self.at = Some(at);
+        self.none = false;
+        self.params = params.into_iter().filter(|p| p.index != 0).collect();
+        self.bank = if new { 0 } else { self.bank.min(self.banks().saturating_sub(1)) };
+        new
+    }
+}
+
+/// A question that Live did not answer yet.
+#[derive(Clone, Copy, PartialEq)]
+enum Ask {
+    Turn(What),
+    /// The devices of a track.
+    List(usize),
+    /// The values of a device: track, device.
+    Values(usize, usize),
 }
 
 /// The start of the row of modes. Behind them: the sends.
@@ -119,7 +191,7 @@ const SENDS: usize = 2;
 fn words(what: What, v: f64) -> Option<String> {
     let db = |zero: f64| (v >= 0.4).then(|| format!("{:.1} dB", (v - zero) * 40. + 0.)); // + 0.: no "-0.0"
     match what {
-        What::Tempo => None,
+        What::Tempo | What::Param { .. } => None,
         What::Master | What::Volume(_) => db(0.85),
         What::Send(..) => db(1.),
         What::Pan(_) => Some(match (v * 50.).round() as i32 {
@@ -189,13 +261,17 @@ pub struct Ui {
     held: Held,
     script: Script,
     set: Set,
-    /// The track that was picked on the Push 2.
-    picked: Option<usize>,
+    target: Target,
+    shown: Shown,
+    /// The devices of a track, and which track.
+    devices: Option<(usize, Vec<String>)>,
+    /// The last questions about them: for which track, for which device of it, and when.
+    listed: Option<(usize, Duration)>,
+    valued: Option<(usize, usize, Duration)>,
     /// Pads that were pressed just now: track, scene, when.
     pressed: Vec<(usize, usize, Duration)>,
     turns: Turns<What>,
-    /// Questions about turned knobs that Live did not answer yet.
-    asked: Vec<(u64, What)>,
+    asked: Vec<(u64, Ask)>,
     /// What went out last.
     view: Option<View>,
     lights: Option<Lights>,
@@ -212,7 +288,11 @@ impl Ui {
             held: Held::default(),
             script: Script::new(NEEDS),
             set: Set::default(),
-            picked: None,
+            target: Target::Follow,
+            shown: Shown::default(),
+            devices: None,
+            listed: None,
+            valued: None,
             pressed: vec![],
             turns: Turns::default(),
             asked: vec![],
@@ -238,7 +318,7 @@ impl Ui {
             Msg::Live(m) => self.hear(m),
             Msg::Tick => {
                 if self.script.tick(now) {
-                    self.forget();
+                    self.away();
                 }
                 self.pressed.retain(|p| now < p.2 + PRESSED);
             }
@@ -252,6 +332,14 @@ impl Ui {
         self.pressed.clear();
         self.turns.clear();
         self.asked.clear();
+        self.shown = Shown::default();
+        (self.devices, self.listed, self.valued) = (None, None, None);
+    }
+
+    /// Live went or came: another Set can be open.
+    fn away(&mut self) {
+        self.forget();
+        self.target = Target::Follow;
     }
 
     fn ready(&self) -> bool {
@@ -260,11 +348,11 @@ impl Ui {
 
     fn hear(&mut self, m: LiveMsg) {
         match self.script.hear(m, self.now) {
-            Heard::Up | Heard::Lost => self.forget(),
-            Heard::Answer { id, .. } => {
+            Heard::Up | Heard::Lost => self.away(),
+            Heard::Answer { id, data } => {
                 if let Some(i) = self.asked.iter().position(|a| a.0 == id) {
-                    let (_, what) = self.asked.swap_remove(i);
-                    self.turns.answered(what);
+                    let (_, ask) = self.asked.swap_remove(i);
+                    self.answer(ask, data);
                 }
             }
             Heard::Topic { name, data } => match name.as_str() {
@@ -279,11 +367,134 @@ impl Ui {
                     if self.kept.knobs >= self.modes().len() {
                         self.kept.knobs = VOLUME; // that send is gone
                     }
+                    if let Target::Locked { track, track_name, .. } = &self.target
+                        && self.set.tracks.get(*track).is_none_or(|t| t.name != *track_name)
+                    {
+                        self.aim(Target::Follow);
+                    }
                 }
+                "device" if self.target == Target::Follow => match model::selected(&data) {
+                    Some(s) => {
+                        self.set.selected = Some(s.track);
+                        self.show((s.track, s.device, s.name), s.params);
+                    }
+                    None => {
+                        self.show_nothing();
+                        self.shown.none = true;
+                    }
+                },
                 "transport" => self.set.transport = model::transport(&data),
                 _ => {}
             },
             Heard::Nothing => {}
+        }
+    }
+
+    fn answer(&mut self, ask: Ask, data: Result<Value, Refused>) {
+        if let Ask::Turn(what) = ask {
+            self.turns.answered(what);
+        }
+        let on = match ask {
+            Ask::Turn(What::Param { track, device, .. }) | Ask::Values(track, device) => Some((track, Some(device))),
+            Ask::List(track) => Some((track, None)),
+            Ask::Turn(_) => None,
+        };
+        let mine = match &self.target {
+            Target::Locked { track, device, .. } => on.is_some_and(|(t, d)| t == *track && d.is_none_or(|d| d == *device)),
+            Target::Follow => false,
+        };
+        match (ask, data) {
+            (_, Err(no)) => {
+                if mine && matches!(no.code.as_str(), "bad_track" | "bad_device") {
+                    self.aim(Target::Follow);
+                }
+            }
+            (Ask::Turn(What::Param { track, device, .. }), Ok(v)) => {
+                // Live's words for the new value
+                if self.shown.at.as_ref().is_some_and(|a| (a.0, a.1) == (track, device))
+                    && let Some(new) = model::param(&v)
+                    && let Some(old) = self.shown.params.iter_mut().find(|p| p.index == new.index)
+                {
+                    *old = new;
+                }
+            }
+            (Ask::Turn(_), Ok(_)) => {}
+            (Ask::List(track), Ok(v)) if self.track() == Some(track) => {
+                let names = model::devices(&v);
+                if let Target::Locked { device, name: Some(name), .. } = &self.target
+                    && names.get(*device) != Some(name)
+                {
+                    self.aim(Target::Follow);
+                }
+                self.devices = Some((track, names));
+            }
+            (Ask::Values(track, device), Ok(v)) if mine => {
+                let (new, params) = model::params(&v);
+                if let Target::Locked { name, .. } = &mut self.target
+                    && *name.get_or_insert_with(|| new.clone()) == new
+                {
+                    self.show((track, device, new), params);
+                } else {
+                    self.aim(Target::Follow);
+                }
+            }
+            (Ask::List(_) | Ask::Values(..), Ok(_)) => {} // late: we show something else now
+        }
+    }
+
+    /// The track of the Device page.
+    fn track(&self) -> Option<usize> {
+        match self.target {
+            Target::Locked { track, .. } => Some(track),
+            Target::Follow => self.set.selected,
+        }
+    }
+
+    fn aim(&mut self, at: Target) {
+        self.target = at;
+        self.show_nothing();
+    }
+
+    fn show(&mut self, at: (usize, usize, String), params: Vec<Param>) {
+        if self.shown.put(at, params) {
+            self.drop_turns();
+        }
+    }
+
+    fn show_nothing(&mut self) {
+        self.shown = Shown::default();
+        self.valued = None;
+        self.drop_turns();
+    }
+
+    /// Of the device that was there before.
+    fn drop_turns(&mut self) {
+        self.turns.retain(|what| !matches!(what, What::Param { .. }));
+    }
+
+    /// The names that the upper buttons have on the Device page, and the number of the first one.
+    fn row(&self) -> (usize, &[String]) {
+        let all = match &self.devices {
+            Some((track, names)) if self.track() == Some(*track) => &names[..],
+            _ => &[],
+        };
+        let first = self.device().unwrap_or(0) / EIGHT * EIGHT;
+        let all = all.get(first..).unwrap_or(&[]);
+        (first, &all[..all.len().min(EIGHT)])
+    }
+
+    /// Its number on the track of the Device page.
+    fn device(&self) -> Option<usize> {
+        match (&self.target, &self.shown.at) {
+            (Target::Locked { device, .. }, _) => Some(*device),
+            (Target::Follow, Some(at)) if Some(at.0) == self.set.selected => Some(at.1),
+            _ => None,
+        }
+    }
+
+    fn lock(&mut self, track: usize, device: usize, name: Option<String>) {
+        if let Some(t) = self.set.tracks.get(track) {
+            self.aim(Target::Locked { track, track_name: t.name.clone(), device, name });
         }
     }
 
@@ -340,11 +551,27 @@ impl Ui {
                 }
             }
             Input::Master(steps) => self.turn(What::Master, steps),
-            Input::Knob { n, steps } => self.turn(self.knob_of(usize::from(n)), steps),
-            Input::Upper(n) if usize::from(n) < self.modes().len() => self.kept.knobs = n.into(),
+            Input::Knob { n, steps } => {
+                if let Some(what) = self.knob_of(n.into()) {
+                    self.turn(what, steps);
+                }
+            }
+            Input::Upper(n) => self.upper(n.into()),
+            Input::Page(dir) if self.kept.page == Page::Device => {
+                let bank = &mut self.shown.bank;
+                match dir {
+                    Dir::Left => *bank = bank.saturating_sub(1),
+                    _ => *bank = (*bank + 1).min(self.shown.params.len().div_ceil(EIGHT).saturating_sub(1)),
+                }
+            }
             Input::Lower(n) => self.lower(self.kept.track + usize::from(n)),
             Input::Mix => self.kept.page = Page::Mix,
-            Input::Device => self.kept.page = Page::Device,
+            Input::Device => {
+                self.kept.page = Page::Device;
+                if shift && self.target != Target::Follow {
+                    self.aim(Target::Follow);
+                }
+            }
             _ => {}
         }
     }
@@ -365,6 +592,22 @@ impl Ui {
         }
     }
 
+    fn upper(&mut self, n: usize) {
+        match self.kept.page {
+            Page::Mix => {
+                if n < self.modes().len() {
+                    self.kept.knobs = n;
+                }
+            }
+            Page::Device => {
+                let (first, names) = self.row();
+                if let (Some(track), Some(name)) = (self.track(), names.get(n).cloned()) {
+                    self.lock(track, first + n, Some(name));
+                }
+            }
+        }
+    }
+
     /// Mute and solo while their button is held, else picks the track.
     fn lower(&mut self, track: usize) {
         let Some(t) = self.set.tracks.get(track) else {
@@ -377,7 +620,7 @@ impl Ui {
             let on = !t.solo;
             self.ask("track", "set", json!({"track": track, "solo": on}));
         } else {
-            self.picked = Some(track);
+            self.lock(track, 0, None);
         }
     }
 
@@ -388,13 +631,17 @@ impl Ui {
         ["Volume", "Pan"].map(String::from).into_iter().chain(sends).take(EIGHT).collect()
     }
 
-    fn knob_of(&self, n: usize) -> What {
+    fn knob_of(&self, n: usize) -> Option<What> {
         let track = self.kept.track + n;
-        match self.kept.knobs {
-            VOLUME => What::Volume(track),
-            PAN => What::Pan(track),
-            send => What::Send(track, send - SENDS),
-        }
+        Some(match (self.kept.page, self.kept.knobs) {
+            (Page::Device, _) => {
+                let (track, device, _) = *self.shown.at.as_ref()?;
+                What::Param { track, device, index: self.shown.params.get(self.shown.bank * EIGHT + n)?.index }
+            }
+            (Page::Mix, VOLUME) => What::Volume(track),
+            (Page::Mix, PAN) => What::Pan(track),
+            (Page::Mix, send) => What::Send(track, send - SENDS),
+        })
     }
 
     fn clip(&self, track: usize, scene: usize) -> Option<model::Clip> {
@@ -428,6 +675,7 @@ impl Ui {
             What::Volume(t) => self.set.tracks.get(t)?.volume.clone(),
             What::Pan(t) => self.set.tracks.get(t)?.pan.clone(),
             What::Send(t, i) => self.set.tracks.get(t)?.sends.iter().find(|s| s.index == i).cloned(),
+            What::Param { index, .. } => self.shown.params.iter().find(|p| p.index == index).cloned(),
         }
     }
 
@@ -445,15 +693,54 @@ impl Ui {
             What::Volume(t) => self.script.ask("track", "set", json!({"track": t, "volume": v})),
             What::Pan(t) => self.script.ask("track", "set", json!({"track": t, "pan": v})),
             What::Send(t, i) => self.script.ask("track", "set", json!({"track": t, "send": {"index": i, "value": v}})),
+            What::Param { track, device, index } => {
+                let more = json!({"track": track, "device": device, "index": index, "value": v});
+                self.script.ask("device", "set_param", more)
+            }
         };
-        self.asked.push((id, what));
+        self.asked.push((id, Ask::Turn(what)));
+    }
+
+    /// The Device page asks for what no topic tells: names of devices, and the values of a locked one.
+    fn poll(&mut self) {
+        let Some(track) = self.track() else {
+            return;
+        };
+        let open = |ask: Ask| self.asked.iter().any(|a| a.1 == ask);
+        if !open(Ask::List(track)) && self.listed.is_none_or(|(t, at)| t != track || self.now >= at + LIST) {
+            self.listed = Some((track, self.now));
+            let id = self.script.ask("device", "list", json!({"track": track}));
+            self.asked.push((id, Ask::List(track)));
+        }
+        let Target::Locked { device, .. } = self.target else {
+            return;
+        };
+        let there = self.devices.as_ref().is_some_and(|(t, names)| *t == track && device < names.len());
+        let open = self.asked.iter().any(|a| a.1 == Ask::Values(track, device));
+        let due = self.valued.is_none_or(|(t, d, at)| (t, d) != (track, device) || self.now >= at + VALUES);
+        if there && !open && due {
+            self.valued = Some((track, device, self.now));
+            let more = json!({"track": track, "device": device, "offset": 0, "count": 128});
+            let id = self.script.ask("device", "params", more);
+            self.asked.push((id, Ask::Values(track, device)));
+        }
     }
 
     fn out(&mut self) -> Vec<Out> {
-        self.script.topics(&["session", "tracks", "transport"].map(|t| (t, self.plugged)));
+        let device = self.kept.page == Page::Device;
+        let all = self.plugged;
+        self.script.topics(&[
+            ("session", all),
+            ("tracks", all),
+            ("transport", all),
+            ("device", all && device && self.target == Target::Follow),
+        ]);
         if self.ready() {
+            if device {
+                self.poll();
+            }
             for (what, v) in self.turns.send(self.now) {
-                self.asked.retain(|a| a.1 != what); // an answer that is late must not count for this one
+                self.asked.retain(|a| a.1 != Ask::Turn(what)); // an answer that is late must not count for this one
                 self.send(what, v);
             }
         }
@@ -505,7 +792,8 @@ impl Ui {
         match self.script.state() {
             State::Away => Body::Say("LIVE IS NOT THERE"),
             State::Old => Body::Say("UPDATE PUSHFORWARD, THEN RESTART LIVE"),
-            State::Ready => Body::Mix(self.mix()),
+            State::Ready if self.kept.page == Page::Mix => Body::Mix(self.mix()),
+            State::Ready => Body::Device(self.device_view()),
         }
     }
 
@@ -514,13 +802,29 @@ impl Ui {
         MixView {
             modes: self.modes(),
             mode: self.kept.knobs,
-            columns: names.map(|(n, track)| Column { track, knob: self.knob(self.knob_of(n)) }).collect(),
+            columns: names.map(|(n, track)| Column { track, knob: self.knob_of(n).and_then(|what| self.knob(what)) }).collect(),
+        }
+    }
+
+    fn device_view(&self) -> DeviceView {
+        let (first, names) = self.row();
+        let picked = self.device().map(|d| d - first).filter(|d| *d < names.len());
+        let listed = self.devices.as_ref().is_some_and(|(t, _)| self.track() == Some(*t));
+        DeviceView {
+            devices: names.to_vec(),
+            picked,
+            bank: self.shown.bank,
+            banks: self.shown.banks(),
+            none: self.shown.none || (listed && self.target != Target::Follow && picked.is_none()),
+            locked: self.target != Target::Follow,
+            knobs: (0..EIGHT).map_while(|n| self.knob(self.knob_of(n)?)).collect(),
+            tracks: self.names(),
         }
     }
 
     /// The tracks above the pads.
     fn names(&self) -> Vec<Name> {
-        let picked = self.picked.or(self.set.selected);
+        let picked = self.track();
         let name = |(i, t): (usize, &Track)| Name {
             text: t.name.clone(),
             color: t.color,
@@ -586,11 +890,18 @@ impl Ui {
             lamp(b::CC_DPAD_DOWN, can(k.scene + EIGHT < g.scenes), WHITE),
         ];
         let names = self.names();
-        let modes = self.modes().len();
+        let (first, devices) = self.row();
+        let (upper, picked) = match k.page {
+            Page::Mix => (self.modes().len(), Some(k.knobs)),
+            Page::Device => (devices.len(), self.device().map(|d| d - first)),
+        };
+        let banks = if k.page == Page::Device { self.shown.banks() } else { 0 };
+        all.push(lamp(b::CC_PAGE_LEFT, can(banks > 0 && self.shown.bank > 0), WHITE));
+        all.push(lamp(b::CC_PAGE_RIGHT, can(self.shown.bank + 1 < banks), WHITE));
         for n in 0..8 {
             let i = usize::from(n);
-            let mode = if i == k.knobs { Lamp::On } else { can(i < modes) };
-            all.push(lamp(b::CC_SCREEN_TOP_1 + n, mode, WHITE));
+            let above = if picked == Some(i) && i < upper { Lamp::On } else { can(i < upper) };
+            all.push(lamp(b::CC_SCREEN_TOP_1 + n, above, WHITE));
             let name = names.get(i);
             let track = name.map_or(Lamp::Off, |n| on(n.picked));
             all.push(lamp(b::CC_SCREEN_BOT_1 + n, track, name.map_or(0, |n| lights::clip(n.color))));

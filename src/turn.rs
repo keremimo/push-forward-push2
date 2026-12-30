@@ -106,6 +106,11 @@ impl<K: Copy + Eq> Turns<K> {
     pub fn clear(&mut self) {
         self.0.clear();
     }
+
+    /// Forgets the others.
+    pub fn retain(&mut self, keep: impl Fn(K) -> bool) {
+        self.0.retain(|t| keep(t.k));
+    }
 }
 
 #[cfg(test)]
@@ -219,6 +224,15 @@ mod tests {
         t.turn(1, &Param { enabled: false, ..param(0., 1.) }, 5, false, ms(0));
         assert_eq!(t.send(ms(0)), []);
         close(t.shown(1, 0.5, ms(0)), 0.5);
+    }
+
+    #[test]
+    fn retain_forgets_the_others() {
+        let mut t = Turns::default();
+        t.turn(1, &param(0., 200.), 1, false, ms(0));
+        t.turn(2, &param(0., 200.), 1, false, ms(0));
+        t.retain(|k| k == 2);
+        assert_eq!(t.send(ms(0)), [(2, 101.)]);
     }
 
     #[test]
