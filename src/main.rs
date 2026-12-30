@@ -1,0 +1,362 @@
+//! The program: threads that bring news, and one loop that has the `Ui`, the lights and the screen.
+#![forbid(unsafe_code)]
+
+use push_app::live::{self, LiveMsg};
+use push_app::store;
+use push_draw::{Canvas, FRAME_H, FRAME_W, encode, new_frame};
+use push_midi::{Addr, Event, Got, Names, Settled, Source, Stop, kind};
+#[cfg(target_os = "linux")]
+use push_screen::{PUSH_2, Usb, usb_device};
+use push2::keys::{self, Input};
+use push2::lights::{Light, Lights};
+use push2::paint::paint;
+use push2::plug::{Change, Plug};
+use push2::ui::{Msg, Out, Ui, View};
+use serde_json::Value;
+use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::thread;
+use std::time::{Duration, Instant};
+
+/// Live takes the other one, "User Port".
+const PORT: &str = "Ableton Push 2 Live Port";
+const TICK: Duration = Duration::from_millis(25);
+/// Between two looks for a Push 2.
+const LOOK: Duration = Duration::from_secs(1);
+/// Before the next try to reach Live, and between two times that the settings are written.
+const LIVE_PAUSE: Duration = Duration::from_secs(2);
+const SAVE_PAUSE: Duration = Duration::from_secs(1);
+
+enum News {
+    /// USB, and its MIDI port.
+    Seen(Option<PathBuf>, Option<Addr>),
+    Live(LiveMsg),
+    /// From the listener with this number.
+    Input(u64, Input),
+    /// The kernel lost events, the end of a press can be among them.
+    Holes(u64),
+    End,
+}
+
+struct Args {
+    live: SocketAddr,
+    data: PathBuf,
+}
+
+/// As all add-ons: `-version`, `-config` with the path of `hack.json`, and for tests `-live` with an address.
+/// None: only the version was asked for.
+fn args(mut args: impl Iterator<Item = String>) -> Option<Args> {
+    let mut at = Args { live: SocketAddr::from(([127, 0, 0, 1], 7704)), data: "/data/push-hack/data/push2".into() };
+    while let Some(a) = args.next() {
+        match a.trim_start_matches('-') {
+            "version" => return None,
+            "live" => at.live = args.next().and_then(|v| v.parse().ok()).unwrap_or(at.live),
+            // FOLDER/hacks/push2/hack.json, and data/ is beside hacks/
+            "config" => {
+                if let Some(top) = args.next().as_deref().and_then(|f| Path::new(f).ancestors().nth(3)) {
+                    at.data = top.join("data/push2");
+                }
+            }
+            _ => {}
+        }
+    }
+    Some(at)
+}
+
+fn main() {
+    let Some(at) = args(std::env::args().skip(1)) else {
+        return println!("{}", env!("CARGO_PKG_VERSION"));
+    };
+    let ui = Ui::new(&store::load(&at.data));
+    let (tx, rx) = channel();
+    // not before 30 s after power on: see push-midi, "USB-A"
+    let settled = Arc::new(push_midi::wait_settled());
+    ends(tx.clone()); // before that, a stop ends us at once
+    let (to_live, t) = (live::Sender::default(), tx.clone());
+    let sender = to_live.clone();
+    thread::spawn(move || {
+        live::run(at.live, &sender, LIVE_PAUSE, |m| {
+            match &m {
+                LiveMsg::Up(v) => eprintln!("live: PushHack {v}"),
+                LiveMsg::Lost => eprintln!("live: gone"),
+                LiveMsg::Line(_) => {}
+            }
+            t.send(News::Live(m)).is_ok()
+        });
+    });
+    let t = tx.clone();
+    thread::spawn(move || {
+        while t.send(News::Seen(usb_device(PUSH_2), port())).is_ok() {
+            thread::sleep(LOOK);
+        }
+    });
+    let (save, values) = channel();
+    thread::spawn(move || keep(&at.data, &values));
+    let lamps = match push_midi::Out::open(&settled, "Push 2 Out") {
+        Ok(out) => Some(out),
+        Err(e) => {
+            eprintln!("no lights: {e}");
+            None
+        }
+    };
+    Program {
+        ui,
+        tx,
+        settled,
+        to_live,
+        save,
+        lamps,
+        plug: Plug::default(),
+        port: None,
+        ear: None,
+        ears: 0,
+        lights: None,
+        lit: None,
+        view: None,
+        canvas: Canvas::new(FRAME_W, FRAME_H),
+        start: Instant::now(),
+    }
+    .run(&rx);
+}
+
+/// `service stop` and Ctrl-C: the lights go off first.
+fn ends(tx: Sender<News>) {
+    use signal_hook::consts::{SIGINT, SIGTERM};
+    match signal_hook::iterator::Signals::new([SIGINT, SIGTERM]) {
+        Ok(mut signals) => _ = thread::spawn(move || signals.forever().try_for_each(|_| tx.send(News::End))),
+        Err(e) => eprintln!("signals: {e}"),
+    }
+}
+
+fn port() -> Option<Addr> {
+    push_midi::ports().ok()?.into_iter().find(|p| p.name == PORT).map(|p| p.addr)
+}
+
+/// The first value at once, then the newest after each pause.
+fn keep(folder: &Path, values: &Receiver<Value>) {
+    while let Ok(mut v) = values.recv() {
+        while let Ok(newer) = values.try_recv() {
+            v = newer;
+        }
+        if let Err(e) = store::save(folder, &v) {
+            eprintln!("settings: {}: {e}", folder.display());
+        }
+        thread::sleep(SAVE_PAUSE);
+    }
+}
+
+/// Listens to the Push 2 in a thread of its own until it is dropped.
+struct Ear(Arc<Stop>);
+
+impl Drop for Ear {
+    fn drop(&mut self) {
+        self.0.stop();
+    }
+}
+
+impl Ear {
+    fn new(n: u64, settled: Arc<Settled>, tx: Sender<News>) -> std::io::Result<Self> {
+        let stop = Arc::new(Stop::new()?);
+        let theirs = stop.clone();
+        thread::spawn(move || {
+            let me = Names { client: Some("Push 2 add-on"), port: "Push 2 In" };
+            let mut connected = false;
+            push_midi::listen(&settled, me, Source::Named { name: PORT, or: None }, &theirs, |got| {
+                let news = match got {
+                    // the first time all is new anyway
+                    Got::Connected { .. } => std::mem::replace(&mut connected, true).then_some(News::Holes(n)),
+                    Got::Event(e) => hear(e).map(|i| News::Input(n, i)),
+                    Got::Lost => None,
+                };
+                if let Some(news) = news {
+                    let _ = tx.send(news);
+                }
+            });
+        });
+        Ok(Self(stop))
+    }
+}
+
+fn hear(e: Event) -> Option<Input> {
+    let Event::Fixed { kind, data, .. } = e else {
+        return None;
+    };
+    match kind {
+        kind::NOTE_ON => keys::note(data[1], data[2]),
+        kind::CONTROLLER => keys::control(data[4], data[8] & 0x7F),
+        _ => None,
+    }
+}
+
+struct Program {
+    ui: Ui,
+    tx: Sender<News>,
+    settled: Arc<Settled>,
+    to_live: live::Sender,
+    save: Sender<Value>,
+    lamps: Option<push_midi::Out>,
+    plug: Plug<Usb>,
+    /// Where the lights go.
+    port: Option<Addr>,
+    ear: Option<Ear>,
+    ears: u64,
+    /// What shall be lit, and what the Push 2 shows. None: we do not know.
+    lights: Option<Lights>,
+    lit: Option<Lights>,
+    /// Not drawn yet.
+    view: Option<View>,
+    canvas: Canvas,
+    start: Instant,
+}
+
+impl Program {
+    fn run(mut self, rx: &Receiver<News>) {
+        let mut tick = Instant::now();
+        loop {
+            // without a Push 2 there is nothing to do until news comes
+            let news = if self.plug.screen().is_none() {
+                rx.recv().map_err(|_| RecvTimeoutError::Disconnected)
+            } else {
+                rx.recv_timeout(tick.saturating_duration_since(Instant::now()))
+            };
+            match news {
+                Ok(News::End) | Err(RecvTimeoutError::Disconnected) => return self.end(),
+                Ok(news) => self.hear(news),
+                Err(RecvTimeoutError::Timeout) => {}
+            }
+            let now = Instant::now();
+            if now >= tick && self.plug.screen().is_some() {
+                tick = now + TICK;
+                self.tell(Msg::Tick);
+                self.show();
+            }
+        }
+    }
+
+    fn hear(&mut self, news: News) {
+        match news {
+            News::Live(m) => self.tell(Msg::Live(m)),
+            News::Input(ear, i) if ear == self.ears => self.tell(Msg::Input(i)),
+            News::Holes(ear) if ear == self.ears => {
+                self.tell(Msg::Unplugged);
+                self.tell(Msg::Plugged);
+            }
+            News::Seen(device, port) => {
+                // gone and back since the last look: both at once
+                while self.look(device.clone(), port) == Change::Unplugged {}
+            }
+            News::Input(..) | News::Holes(_) | News::End => {} // of an old listener
+        }
+    }
+
+    fn look(&mut self, device: Option<PathBuf>, port: Option<Addr>) -> Change {
+        let now = self.start.elapsed();
+        let change = self.plug.look(device, port.is_some(), now, || Usb::claim(PUSH_2));
+        match change {
+            Change::None => {}
+            Change::Plugged => {
+                eprintln!("Push 2: here");
+                (self.port, self.lit) = (port, None);
+                self.ears += 1;
+                self.ear =
+                    Ear::new(self.ears, self.settled.clone(), self.tx.clone()).inspect_err(|e| eprintln!("no buttons: {e}")).ok();
+                self.tell(Msg::Plugged);
+            }
+            Change::Unplugged => {
+                eprintln!("Push 2: gone");
+                (self.port, self.ear, self.view) = (None, None, None);
+                self.tell(Msg::Unplugged);
+            }
+        }
+        change
+    }
+
+    fn tell(&mut self, m: Msg) {
+        for out in self.ui.on(m, self.start.elapsed()) {
+            match out {
+                Out::Live(push_app::script::ToLive::Line(v)) => self.to_live.send(&v),
+                Out::Live(push_app::script::ToLive::HangUp) => self.to_live.hang_up(),
+                Out::Frame(v) => self.view = Some(v),
+                Out::Lights(l) => self.lights = Some(l),
+                Out::Save(v) => _ = self.save.send(v),
+            }
+        }
+    }
+
+    /// The newest picture and lights, at most once in a tick.
+    fn show(&mut self) {
+        if let (Some(screen), Some(v)) = (self.plug.screen(), self.view.take()) {
+            paint(&mut self.canvas, &v);
+            let mut f = new_frame();
+            encode(&self.canvas, &mut f);
+            screen.show(&f);
+        }
+        let Some(want) = &self.lights else { return };
+        let want = if self.plug.dark(self.start.elapsed()) { want.off() } else { want.clone() };
+        self.light(want);
+    }
+
+    fn light(&mut self, want: Lights) {
+        let (Some(to), Some(lamps)) = (self.port, &self.lamps) else {
+            return;
+        };
+        for l in want.since(self.lit.as_ref()) {
+            let _ = match l {
+                Light::Pad(note, v) => lamps.note(to, 0, note, v),
+                Light::Button(cc, v) => lamps.cc(to, 0, cc, v.into()),
+            };
+        }
+        self.lit = Some(want);
+    }
+
+    fn end(mut self) {
+        if let Some(l) = self.lights.as_ref().map(Lights::off) {
+            self.light(l);
+        }
+    }
+}
+
+/// So that the tests run on a Mac too. There is never a Push 2.
+#[cfg(not(target_os = "linux"))]
+use elsewhere::{PUSH_2, Usb, usb_device};
+#[cfg(not(target_os = "linux"))]
+mod elsewhere {
+    use std::{io, path::PathBuf};
+
+    pub const PUSH_2: u16 = 0;
+    pub struct Usb;
+
+    impl Usb {
+        pub fn claim(_: u16) -> io::Result<Self> {
+            Err(io::ErrorKind::Unsupported.into())
+        }
+
+        pub fn show(&self, _: &push_draw::Frame) {}
+    }
+
+    pub fn usb_device(_: u16) -> Option<PathBuf> {
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn given(a: &[&str]) -> Option<Args> {
+        args(a.iter().map(|a| a.to_string()))
+    }
+
+    #[test]
+    fn arguments_of_the_service_and_of_tests() {
+        assert!(given(&["-version"]).is_none() && given(&["--version"]).is_none());
+        assert_eq!(given(&[]).unwrap().data, Path::new("/data/push-hack/data/push2"));
+        let at = given(&["-config", "/x/hacks/push2/hack.json", "-live", "127.0.0.1:9"]).unwrap();
+        assert_eq!((at.data.as_path(), at.live.port()), (Path::new("/x/data/push2"), 9));
+        for odd in [&["-config"][..], &["-config", "a"], &["-live", "x"], &["-port", "7711"]] {
+            assert_eq!(given(odd).unwrap().live.port(), 7704, "{odd:?}");
+        }
+    }
+}

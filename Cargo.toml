@@ -13,6 +13,7 @@ push-map = { git = "https://github.com/keremimo/push-forward", rev = "1101cf9725
 push-midi = { git = "https://github.com/keremimo/push-forward", rev = "1101cf9725a165e798edbeb75809181f8b321e3b" }
 push-screen = { git = "https://github.com/keremimo/push-forward", rev = "1101cf9725a165e798edbeb75809181f8b321e3b" }
 serde_json = { version = "1", default-features = false, features = ["std"] }
+signal-hook = { version = "0.3", default-features = false, features = ["iterator"] }
 
 [dev-dependencies]
 png = "0.18"

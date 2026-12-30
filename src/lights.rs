@@ -2,6 +2,7 @@
 
 use push_draw::{Rgba, palette};
 use push_map::Model;
+use push_map::buttons::PAD_NOTE_MIN;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Lights {
@@ -9,6 +10,28 @@ pub struct Lights {
     pub pads: [u8; 64],
     /// Controller and value.
     pub buttons: Vec<(u8, u8)>,
+}
+
+/// Number and value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Light {
+    Pad(u8, u8),
+    Button(u8, u8),
+}
+
+impl Lights {
+    /// What to send if the Push 2 shows `old`. None: we do not know what it shows.
+    pub fn since(&self, old: Option<&Self>) -> impl Iterator<Item = Light> {
+        let pads = (0..64).zip(self.pads).filter(move |(i, v)| old.is_none_or(|o| o.pads[*i] != *v));
+        let pads = pads.map(|(i, v)| Light::Pad(PAD_NOTE_MIN + i as u8, v));
+        let buttons = self.buttons.iter().filter(move |l| old.is_none_or(|o| !o.buttons.contains(l)));
+        pads.chain(buttons.map(|l| Light::Button(l.0, l.1)))
+    }
+
+    /// The same lights, all dark.
+    pub fn off(&self) -> Self {
+        Self { pads: [0; 64], buttons: self.buttons.iter().map(|l| (l.0, 0)).collect() }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -87,6 +110,21 @@ mod tests {
             let found = push_draw::palette::rgb(nearest(u32::from_be_bytes([0, c.r, c.g, c.b])));
             assert_eq!(found, c, "{n}"); // some are there two times
         }
+    }
+
+    #[test]
+    fn only_lights_that_changed_go_out() {
+        let mut old = Lights { pads: [0; 64], buttons: vec![(9, 14), (85, 0)] };
+        let all: Vec<_> = old.since(None).collect();
+        assert_eq!(all.len(), 66);
+        assert_eq!((all[0], all[63], all[64]), (Light::Pad(36, 0), Light::Pad(99, 0), Light::Button(9, 14)));
+        assert_eq!(old.since(Some(&old)).count(), 0);
+        let mut new = old.clone();
+        (new.pads[3], new.buttons[1].1) = (5, 126);
+        assert_eq!(new.since(Some(&old)).collect::<Vec<_>>(), [Light::Pad(39, 5), Light::Button(85, 126)]);
+        old.buttons.clear();
+        assert_eq!(new.since(Some(&old)).count(), 3); // what the old ones did not have
+        assert_eq!(new.off(), Lights { pads: [0; 64], buttons: vec![(9, 0), (85, 0)] });
     }
 
     #[test]
