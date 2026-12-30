@@ -1,206 +1,13 @@
+mod samples;
+
 use super::notes::{Area, Roll};
 use super::*;
 use crate::model::Note;
-use crate::pages;
-use crate::pages::browse::{BrowseView, LineView, ListView, PlaceView, Tone};
-use crate::pages::choices::{Choice, ChoicesView};
-use crate::pages::clip::{ClipView, Tab as ClipTab};
-use crate::pages::device::{DeviceView, Tab};
+use crate::pages::browse::{BrowseView, Tone};
 use crate::pages::mix::MixView;
-use crate::pages::row::RowView;
+use samples::{knob, *}; // not the `knob` that draws
 use std::fs::File;
 use std::io::BufWriter;
-
-fn name(text: &str, i: usize) -> Name {
-    let colors = [0xFF_4032, 0x31_ADFF, 0xFA_DC3B, 0x3C_3C3C, 0xFF_FFFF, 0x62_FF55, 0x1A_2F96, 0xCD_BBE4];
-    Name { text: text.into(), color: colors[i % 8], mute: i == 1, solo: i == 2, picked: i == 0 }
-}
-
-fn knob(name: &str, text: &str, at: f64) -> Knob {
-    Knob { name: name.into(), text: text.into(), at, middle: text == "25L", on: true }
-}
-
-fn view(body: Body) -> View {
-    View { body, master: Some(knob("", "-3.2 dB", 0.7)), tempo: 120., scene: 0, big: None, note: None, said: None }
-}
-
-fn mix(columns: usize, text: &str) -> View {
-    let modes = ["Volume", "Pan", "Send A", "Send B"].map(String::from).to_vec();
-    let k = |i: usize| (i != 5).then(|| knob("", ["0.0 dB", "-6.2 dB", "-inf dB", "25L"][i % 4], i as f64 / 7.));
-    view(Body::Mix(MixView {
-        modes,
-        mode: Some(0),
-        returns: (columns > 0).then_some(false),
-        alone: None,
-        more: (false, false),
-        knobs: (0..columns).map(k).collect(),
-        tracks: (0..columns).map(|i| name(text, i)).collect(),
-    }))
-}
-
-fn tab(name: &str) -> Tab {
-    Tab { name: name.into(), on: name != "Serum 2", ..Tab::default() }
-}
-
-fn device(knobs: usize, text: &str) -> View {
-    let words = ["1.2 kHz", "34 %", "0.0", "Low Pass 24 dB", "-12.5 dB", "On", "Off", "1/16"];
-    let knob = |i: usize| knob(if text.is_empty() { "Cutoff" } else { text }, words[i % 8], i as f64 / 7.);
-    view(Body::Device(DeviceView {
-        path: ["2-Bass", "Rack", "Chain 2", text].map(String::from).to_vec(),
-        row: if knobs == 0 { vec![] } else { ["Serum 2", "EQ Eight", text].map(tab).to_vec() },
-        picked: (knobs > 0).then_some(1),
-        before: false,
-        after: false,
-        macros: false,
-        bank: 0,
-        banks: knobs.div_ceil(8) * 3,
-        none: (knobs == 0).then_some("NO DEVICE"),
-        locked: knobs > 1,
-        knobs: (0..knobs).map(knob).collect(),
-        autos: (0..knobs as u8).map(|i| i % 3).collect(),
-        tracks: (0..4).map(|i| name("3-Audio", i)).collect(),
-    }))
-}
-
-/// Of a rack: its macros, and its chains above.
-fn rack(text: &str) -> View {
-    let mut v = device(8, text);
-    let Body::Device(d) = &mut v.body else { unreachable!() };
-    let chain = |i: usize| Tab { mute: i == 2, solo: i == 3, color: Some(name("", i).color), ..tab(text) };
-    d.row = [tab("< BACK")].into_iter().chain((1..8).map(chain)).collect();
-    d.path = ["2-Bass", "Instrument Rack", "Verse and Chorus", "Audio Effect Rack", "Chain 2", text].map(String::from).to_vec();
-    (d.before, d.after, d.macros) = (true, true, true);
-    v
-}
-
-/// For the README.
-fn eq() -> View {
-    let mut v = device(8, "");
-    let Body::Device(d) = &mut v.body else { unreachable!() };
-    let names = ["1 Filter On", "1 Type", "1 Frequency", "1 Gain", "1 Resonance", "2 Filter On", "2 Type", "2 Frequency"];
-    let words = ["On", "Low Cut 12dB", "120 Hz", "0.0 dB", "0.71", "On", "Bell", "850 Hz"];
-    for (i, k) in d.knobs.iter_mut().enumerate() {
-        (k.name, k.text) = (names[i].into(), words[i].into());
-    }
-    d.autos = vec![0, 0, 1, 0, 0, 0, 0, 0];
-    d.row = ["< BACK", "Serum 2", "EQ Eight", "Reverb"].map(tab).to_vec();
-    d.path = ["2-Bass", "Rack", "Chain 2", "EQ Eight"].map(String::from).to_vec();
-    d.picked = Some(2);
-    for (t, text) in d.tracks.iter_mut().zip(["1-Drums", "2-Bass", "3-Keys", "4-Voice"]) {
-        t.text = text.into();
-    }
-    v
-}
-
-fn alone(text: &str) -> View {
-    let mut v = mix(8, text);
-    let Body::Mix(m) = &mut v.body else { unreachable!() };
-    (m.mode, m.alone, m.more) = (None, Some(text.into()), (true, true));
-    m.knobs.iter_mut().flatten().for_each(|k| k.name = text.into());
-    v
-}
-
-fn setup() -> View {
-    let mut ctx = crate::ctx::Ctx::new(&serde_json::Value::Null);
-    let page = pages::all(&mut ctx).into_iter().find(|p| p.name() == "setup").unwrap();
-    view(page.body(&ctx))
-}
-
-fn choices(lists: usize, options: usize, picked: usize, text: &str) -> View {
-    let option = |i: usize| if text.is_empty() { i.to_string() } else { text.into() };
-    let options: Vec<_> = (0..options).map(option).collect();
-    view(Body::Choices(ChoicesView { lists: (0..lists).map(|_| Choice::new("Name", &options, picked)).collect() }))
-}
-
-/// The first part with the picture, or how it starts.
-fn clip(audio: bool, launch: bool, text: &str) -> View {
-    let (loop_on, legato) = (Some(ClipTab::Switch("Loop", true)), Some(ClipTab::Switch("Legato", false)));
-    let warp = Some(ClipTab::Switch("Warp", true)).filter(|_| audio);
-    let front = [Some(ClipTab::Part("Clip", !launch)), Some(ClipTab::Part("Launch", launch))];
-    let back = if launch { [None, None, legato, None, None, None] } else { [loop_on, None, None, None, None, warp] };
-    let place = [("Start", "1.1.1"), ("End", "129.1.1"), ("Loop Start", "-1.4.1"), ("Loop Length", "128.0.0")];
-    let of = match (audio, launch) {
-        (true, false) => vec![("Gain", "-12.5 dB"), ("Pitch", "+12 st"), ("Fine", "-50 ct"), ("Warp Mode", "Complex Pro")],
-        (false, false) => vec![("Transpose", "+3 st"), ("Velocity", "113")],
-        _ => vec![("Launch", "Trigger"), ("Quantization", "Global"), ("Legato", "Off"), ("Color", "Magenta")],
-    };
-    let k =
-        |(n, t): (&str, &str)| Some(knob(if text.is_empty() { n } else { text }, if text.is_empty() { t } else { text }, 0.4));
-    let knobs = if launch {
-        [None, None].into_iter().chain(of.into_iter().map(k)).collect()
-    } else {
-        place.into_iter().chain(of).map(k).collect()
-    };
-    let notes = if audio { vec![] } else { roll().notes };
-    view(Body::Clip(ClipView {
-        tabs: front.into_iter().chain(back).collect(),
-        name: if text.is_empty() { "Bass 1".into() } else { text.into() },
-        color: 0x31_ADFF,
-        state: "OVERDUB",
-        none: None,
-        knobs,
-        roll: (!launch).then(|| Roll { notes, picked: vec![], ..roll() }),
-        marks: (0., 15.),
-        tracks: (0..8).map(|i| name(if text.is_empty() { "3-Audio" } else { text }, i)).collect(),
-    }))
-}
-
-fn no_clip(what: &'static str, hint: &'static str) -> View {
-    let v = clip(false, false, "");
-    let Body::Clip(c) = v.body else { unreachable!() };
-    view(Body::Clip(ClipView { none: Some((what, hint)), knobs: vec![], roll: None, name: String::new(), state: "", ..c }))
-}
-
-fn row(title: &str, line: &str, options: &[&str], picked: Option<usize>) -> View {
-    let options = options.iter().map(|o| o.to_string()).collect();
-    view(Body::Row(RowView { title: title.into(), line: line.into(), options, picked }))
-}
-
-/// As the SCALE page can be.
-fn scale() -> View {
-    let roots = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
-    let scales = ["Major", "Minor", "Dorian", "Mixolydian", "Lydian", "Phrygian", "Locrian", "Whole Tone"];
-    view(Body::Choices(ChoicesView {
-        lists: vec![
-            Choice::new("Root", &roots, 5),
-            Choice::new("Scale", &scales, 1),
-            Choice::switch("In Key", true),
-            Choice::switch("Fixed", false),
-            Choice::new("Layout", &["Fourths", "Thirds", "Sequent"], 0),
-        ],
-    }))
-}
-
-fn list(name: &str, count: &str, lines: &[&str], picked: usize) -> ListView {
-    let line = |l: &&str| LineView { text: l.trim_end_matches('>').into(), folder: l.ends_with('>'), dim: false };
-    ListView {
-        name: name.into(),
-        count: count.into(),
-        lines: lines.iter().map(line).collect(),
-        picked: (!lines.is_empty()).then_some(picked),
-        note: lines.is_empty().then_some("EMPTY"),
-    }
-}
-
-fn browse(lists: Vec<ListView>, on: usize, place: &str, tone: Tone) -> View {
-    let place = PlaceView { text: place.into(), tone };
-    view(Body::Browse(BrowseView { lists, on, choose: false, preview: true, place }))
-}
-
-fn sounds() -> Vec<ListView> {
-    let roots = ["Sounds>", "Drums>", "Instruments>", "Audio Effects>", "MIDI Effects>", "Max for Live>", "Plug-Ins>"];
-    let bass = ["Acid Reso Bass", "Analog Bass 1", "Basic Sub Sine", "Bass Guitar Long Name of a Preset", "Deep", "Dub", "Fat"];
-    vec![
-        list("BROWSE", "1/14", &roots, 0),
-        list(
-            "Sounds",
-            "3/17",
-            &["Ambient & Evolving>", "Bass>", "Brass>", "Guitar & Plucked>", "Mallets>", "Pad>", "Piano & Keys>"],
-            1,
-        ),
-        list("Bass", "4/212", &bass, 3),
-    ]
-}
 
 fn draw(v: &View) -> Canvas {
     let mut c = Canvas::new(960, 160);
@@ -218,9 +25,6 @@ fn columns_are_apart(c: &Canvas, empty: &Canvas, what: &str) {
         }
     }
 }
-
-const LONG: &str = "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW\
-                    WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW";
 
 #[test]
 fn mix_columns_do_not_overlap() {
@@ -388,28 +192,6 @@ fn which_line_wins() {
     assert_ne!(line(None, no), line(dim, None));
 }
 
-fn roll() -> Roll {
-    let note = |i: usize| Note {
-        id: i as u64,
-        pitch: [60, 63, 67, 70, 72, 48][i % 6],
-        start: i as f64 * 0.5,
-        length: if i % 6 == 5 { 2. } else { 0.4 },
-        velocity: [127., 90., 40.][i % 3],
-        mute: i == 7,
-        chance: 1.,
-    };
-    Roll {
-        from: 0.,
-        to: 16.,
-        notes: (0..32).map(note).collect(),
-        picked: vec![4],
-        color: 0x31_ADFF,
-        looped: Some((0., 8.)),
-        at: Some(5.3),
-        bar: 4.,
-    }
-}
-
 fn draw_roll(r: &Roll) -> Canvas {
     let mut c = Canvas::new(960, 160);
     let mut p = Pen::new(&mut c);
@@ -468,7 +250,8 @@ fn pages() {
         ("rack-long", rack(LONG)),
         ("alone", alone("A-Reverb")),
         ("alone-long", alone(LONG)),
-        ("setup", setup()),
+        ("setup", real("setup")),
+        ("quantize", real("quantize")),
         ("user", view(Body::Say("USER MODE"))),
         ("choices", scale()),
         ("clip-midi", clip(false, false, "")),
@@ -497,6 +280,7 @@ fn pages() {
         ("big", View { big: Some((knob("3-Audio VOLUME", "-12.5 dB", 0.6), Some(2))), ..mix(8, "1-Serum 2") }),
         ("big-side", View { big: Some((knob("TEMPO", "120.00 BPM", 0.1), None)), ..device(8, "Cutoff") }),
         ("said", View { said: Some("THE PADS PLAY ONLY MIDI TRACKS".into()), ..mix(8, "1-Serum 2") }),
+        ("said-long", View { said: Some("PRESS NOTE, OR ARM WITH SHIFT + RECORD".into()), ..real("quantize") }),
         ("browse", browse(sounds(), 2, "REPLACE Operator", Tone::Care)),
         ("browse-roots", {
             let mut lists = sounds()[..2].to_vec();
