@@ -257,7 +257,8 @@ impl Ui {
             }
             Button::Play if shift => _ = ctx.ask("transport", "play", json!({"from": 0.0})),
             Button::Play => _ = ctx.ask("transport", "play_toggle", json!({})),
-            Button::Record if shift => ctx.switch(Switch::RecordMode),
+            Button::Record if ctx.held.with(Button::Master) => ctx.switch(Switch::RecordMode), // of the whole song
+            Button::Record if shift => alone::arm(ctx),
             Button::Record => ctx.record(),
             Button::Undo => _ = ctx.ask("transport", if shift { "redo" } else { "undo" }, json!({})),
             Button::Metronome => ctx.switch(Switch::Metronome),
@@ -414,7 +415,8 @@ impl Ui {
             l.on(b, on || held.is(b), color);
         }
         l.on(Button::Play, t.playing, GREEN);
-        l.on(Button::Record, t.session_record || t.record_mode, RED);
+        let armed = held.is(Button::Shift).then(|| own.is_some_and(|t| t.arm));
+        l.on(Button::Record, armed.unwrap_or(t.session_record || t.record_mode), RED);
         l.on(Button::Metronome, t.metronome, WHITE);
         l.set(Button::Undo, Lamp::Low, WHITE);
         l.set(Button::TapTempo, Lamp::Low, WHITE);

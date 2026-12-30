@@ -1,4 +1,4 @@
-//! Buttons that are pressed alone, and short: they act on the own track.
+//! Buttons that act on the own track: those that are pressed alone, and short, and Shift with Record.
 
 use crate::ctx::{Ctx, Switch, track_ref};
 use crate::keys::Button;
@@ -27,6 +27,19 @@ fn switch(ctx: &mut Ctx, word: &str, what: fn(u64) -> Switch, is_on: fn(&crate::
     if let Some(line) = ctx.find_track(id).map(|t| format!("{word}{}: {}", if is_on(t) { "" } else { " OFF" }, t.name)) {
         ctx.say(&line);
     }
+}
+
+/// So that Record records on it. The Push 3 arms the track that is selected there, not ours.
+pub fn arm(ctx: &mut Ctx) {
+    let Some(t) = ctx.track_id().and_then(|id| ctx.find_track(id)) else {
+        return;
+    };
+    let line = format!("{}ARMED: {}", if t.arm { "NOT " } else { "" }, t.name);
+    let (id, can) = (t.id, t.can_arm);
+    if can {
+        ctx.switch(Switch::Arm(id));
+    }
+    ctx.say(if can { &line } else { "THIS TRACK CANNOT BE ARMED" });
 }
 
 fn stop(ctx: &mut Ctx) {

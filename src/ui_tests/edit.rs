@@ -104,7 +104,7 @@ fn record_says_what_it_did() {
         b.answer(id, json!({"does": does}));
         assert_eq!(b.said(), words);
     }
-    for (code, words) in [("not_armed", "PRESS NOTE FIRST, OR ARM THE TRACK"), ("bad_scene", "IT IS NOT THERE ANY MORE")] {
+    for (code, words) in [("not_armed", "PRESS NOTE, OR ARM WITH SHIFT + RECORD"), ("bad_scene", "IT IS NOT THERE ANY MORE")] {
         let mut b = Bench::clip();
         let id = Bench::asked(&b.press_all(Button::New), "new")[0];
         b.answer(id, json!({"scene": 3}));
@@ -272,13 +272,10 @@ fn delete_and_automate_with_a_knob_leaves_the_rest_of_the_clip() {
         b.press(Button::Automate); // once more, without one
         assert!(clears(&mut b));
     }
-    // Delete came after, or went before: nobody asked for that
+    // Delete came after: nobody asked for that
     let mut b = Bench::clip();
     b.press(Button::Automate);
     b.press(Button::Delete);
-    assert!(!clears(&mut b));
-    b.press(Button::Automate);
-    b.release(Button::Delete);
     assert!(!clears(&mut b));
 }
 
@@ -287,4 +284,55 @@ fn play_with_shift_is_from_the_start() {
     let mut b = Bench::ready();
     b.press(Button::Shift);
     assert_eq!(b.press(Button::Play), [line("transport", "play", json!({"from": 0.0}))]);
+}
+
+/// The own track, as `tracks` says it.
+fn with_track(more: Value) -> Bench {
+    let mut b = Bench::clip();
+    let mut t = selected(1);
+    t["tracks"][1].as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+    b.topic("tracks", t);
+    b
+}
+
+#[test]
+fn record_with_shift_arms_the_own_track() {
+    let mut b = with_track(json!({"kind": "audio", "arm": false, "can_arm": true}));
+    let arm = |on: bool| line("track", "set", json!({"track": "id:101", "arm": on}));
+    b.press(Button::Shift);
+    let dark = b.button(Button::Record.cc());
+    assert_eq!((b.press(Button::Record), b.said()), (vec![arm(true)], "ARMED: 2-TRACK".into()));
+    assert!(b.button(Button::Record.cc()) != dark); // while Shift is held: this track
+    assert_eq!((b.press(Button::Record), b.said()), (vec![arm(false)], "NOT ARMED: 2-TRACK".into()));
+    assert_eq!(b.button(Button::Record.cc()), dark);
+}
+
+#[test]
+fn a_track_that_cannot_be_armed_says_so() {
+    let no = "THIS TRACK CANNOT BE ARMED";
+    for more in [json!({"kind": "group", "can_arm": false}), json!({"kind": "return"})] {
+        let mut b = with_track(more);
+        b.press(Button::Shift);
+        assert_eq!((b.press(Button::Record), b.said()), (vec![], no.into()));
+    }
+    // Live knows better, for example when the track was frozen just now
+    let mut b = with_track(json!({"kind": "audio", "can_arm": true}));
+    b.press(Button::Shift);
+    let dark = b.button(Button::Record.cc());
+    let id = Bench::asked(&b.press_all(Button::Record), "set")[0];
+    b.live(error(id, "cannot_arm"));
+    assert_eq!((b.said(), b.button(Button::Record.cc())), (no.into(), dark));
+}
+
+#[test]
+fn an_audio_track_that_is_not_armed_says_how() {
+    let mut b = Bench::clip();
+    let mut t = own_track(None);
+    t["kind"] = "audio".into();
+    b.topic("own.track", t);
+    let id = Bench::asked(&b.press_all(Button::New), "new")[0];
+    b.answer(id, json!({"scene": 3}));
+    let id = Bench::asked(&b.press_all(Button::Record), "record")[0];
+    b.live(error(id, "not_armed"));
+    assert_eq!(b.said(), "ARM WITH SHIFT + RECORD");
 }

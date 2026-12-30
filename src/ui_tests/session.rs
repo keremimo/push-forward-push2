@@ -70,8 +70,11 @@ fn the_transport() {
     assert_eq!(b.press(Button::Undo), [t("undo")]);
     assert_eq!(b.press(Button::Metronome), [json!({"ns": "transport", "cmd": "set", "metronome": false})]);
     assert_eq!(b.press(Button::TapTempo), [t("tap_tempo")]);
-    b.press(Button::Shift);
+    b.press(Button::Master);
     assert_eq!(b.press(Button::Record), [json!({"ns": "transport", "cmd": "set", "record_mode": false})]);
+    assert_eq!(b.release(Button::Master), [] as [Value; 0]);
+    assert_eq!(b.ui.ctx.track_id(), None); // and nobody picked the master
+    b.press(Button::Shift);
     assert_eq!(b.press(Button::Undo), [t("redo")]);
 }
 

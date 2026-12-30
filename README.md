@@ -44,14 +44,14 @@ for a moment each second.
 
 | Button | What it does with the own clip |
 |---|---|
-| **Record** | On an empty pad that you picked: records a new clip. On a MIDI clip: overdub on and off. Without a clip: records in the Session. The track must be armed: press **Note** first for a MIDI track |
-| **Fixed Length** | On: a new clip gets a fixed length. Hold it to choose from 1 beat to 32 bars with the buttons below the screen |
+| **Record** | On an empty pad that you picked: records a new clip. On a MIDI clip: overdub on and off. Without a clip: records in the Session. The track must be armed. For a MIDI track, press **Note** first. For an audio track, press **Shift + Record** |
+| **Fixed Length** | On: a new clip gets a fixed length. Hold it to choose from 1 beat to 32 bars with the buttons below the screen, on each page |
 | **New** | Stops the track and picks its next empty pad for **Record** |
 | **Duplicate** | Copies it to the next free pad |
 | **Double Loop** | Makes the loop twice as long, with its notes |
 | **Quantize** | Quantizes it. Hold it for half a second: a page with grid, amount, quantize while you record, and count-in |
 | **Convert** | A page with what Live can make of it, see "Convert" |
-| **Automate** | Records automation, on and off. With **Shift**: brings back automation that you changed by hand. With **Delete**: deletes all automation of the clip when you let go |
+| **Automate** | Records automation, on and off. With **Shift**: brings back automation that you changed by hand. With **Delete**: deletes all automation of the clip when you let go. If you touch or turn a knob before, only its automation is deleted |
 
 ## The Clip page
 
@@ -133,7 +133,7 @@ A yellow square beside a knob: its automation plays. A grey one: a hand has over
 
 ## Tracks and values
 
-These work on the Mix page and on the Device page.
+These work on the Mix page and on the Device page. The buttons below the screen do the same on the Clip page.
 
 | You want to | Do this |
 |---|---|
@@ -183,7 +183,7 @@ The folders are beside each other. On the right of the picked folder you see wha
 | Control | What it does |
 |---|---|
 | **Play** | Starts and stops Live. With **Shift**: plays from the start |
-| **Record** | See "Clips". With **Shift**: records in the arrangement |
+| **Record** | See "Clips". With **Shift**: arms or disarms your track, so that you can record audio too. While you hold **Shift**, the button is red if the track is armed. Hold **Master**, press **Record**: records in the arrangement |
 | **Undo** | With **Shift**: redo |
 | **Metronome**, **Tap Tempo** | As on the Push 3 |
 | Tempo knob | 1 BPM a step. With **Shift**: 0.1 |
@@ -230,9 +230,11 @@ You can plug in the power supply at any time. The lights get bright a few second
 ## What it does not do
 
 - It has no step sequencer, no drum layout and no Repeat.
+- You cannot pick a drum pad on the Push 2 yet, so the browser loads nothing onto a drum pad.
 - An empty pad does nothing until you pick it with **Select**.
 - The count-in is only shown if this Live does not let the add-on set it.
-- The swing knob and the second pedal do nothing.
+- **Layout**, **Repeat**, **Accent**, **Scale**, the swing knob and the second pedal do nothing. The setting **Pedal 2** has no
+  effect yet.
 
 ## Build it
 

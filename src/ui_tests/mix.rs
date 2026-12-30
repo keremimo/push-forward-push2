@@ -156,7 +156,7 @@ fn two_fast_presses_are_on_and_off() {
         assert_eq!(b.press(i)[0][key], first);
         assert_eq!(b.press(i)[0][key], !first);
     }
-    b.press(Button::Shift);
+    b.press(Button::Master);
     assert_eq!(b.press(Button::Record)[0]["record_mode"], false);
     assert_eq!(b.press(Button::Record)[0]["record_mode"], true);
 }

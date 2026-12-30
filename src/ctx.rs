@@ -214,6 +214,7 @@ impl Ctx {
             "bad_routing" => "LIVE DOES NOT SEE THE PADS YET".into(),
             "param_disabled" => "LIVE HAS LOCKED THIS VALUE".into(),
             "no_clip" => "NO CLIP".into(),
+            "cannot_arm" => "THIS TRACK CANNOT BE ARMED".into(),
             "refused" => "LIVE DOES NOT ALLOW THAT".into(),
             "bad_track" | "bad_scene" | "bad_device" | "bad_param" | "bad_chain" => "IT IS NOT THERE ANY MORE".into(),
             code => format!("LIVE SAYS NO: {}", code.replace('_', " ")),
