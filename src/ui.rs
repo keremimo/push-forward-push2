@@ -51,6 +51,8 @@ pub struct Ui {
     plugged: bool,
     pages: Vec<Box<dyn Page>>,
     page: usize,
+    /// Comes back after a passing one.
+    before: usize,
     pads: Vec<Box<dyn Pads>>,
     /// The button of the mode that is on, and which one that is.
     mode: Button,
@@ -85,6 +87,7 @@ impl Ui {
             plugged: false,
             pages,
             page,
+            before: page,
             pads,
             mode,
             pad: 0,
@@ -108,6 +111,7 @@ impl Ui {
             Msg::Unplugged => {
                 self.plugged = false;
                 (self.power, self.finger) = (None, None);
+                self.pages[self.page].close(&mut self.ctx);
                 self.ctx.unplugged();
             }
             Msg::Power(p) => {
@@ -138,7 +142,12 @@ impl Ui {
         let Some(news) = self.ctx.hear(m) else {
             return;
         };
-        let page = self.pages[self.page].news(&mut self.ctx, &news);
+        let mut page = self.pages[self.page].news(&mut self.ctx, &news);
+        if matches!(news, News::Answer(_)) && !page {
+            // it can be for one that was left since
+            let others = self.pages.iter_mut().enumerate().filter(|(i, _)| *i != self.page);
+            page = others.into_iter().any(|(_, p)| p.news(&mut self.ctx, &news));
+        }
         let taken = self.pads[self.pad].news(&mut self.ctx, &news) || page;
         if let (News::Answer(a), false) = (&news, taken)
             && let Err(no) = &a.data
@@ -210,9 +219,8 @@ impl Ui {
             }
             _ => {
                 if let Some(i) = self.pages.iter().position(|p| p.button() == b) {
-                    self.page = i;
-                    self.pages[i].open(ctx);
-                    ctx.kept.set("page", self.pages[i].name());
+                    self.show(i);
+                    self.pages[i].open(&mut self.ctx);
                 } else if self.pads.iter().any(|p| p.button() == b) {
                     self.mode = b;
                     self.fit();
@@ -226,6 +234,17 @@ impl Ui {
         true
     }
 
+    fn show(&mut self, page: usize) {
+        if page != self.page {
+            self.pages[self.page].close(&mut self.ctx);
+            self.page = page;
+        }
+        if !self.pages[page].passing() {
+            self.before = page;
+            self.ctx.kept.set("page", self.pages[page].name());
+        }
+    }
+
     /// The pads that are on now.
     fn fit(&mut self) {
         let fits = |p: &dyn Pads| p.button() == self.mode && p.fits(&self.ctx);
@@ -233,6 +252,9 @@ impl Ui {
     }
 
     fn out(&mut self) -> Vec<Out> {
+        if self.ctx.left() && self.pages[self.page].passing() {
+            self.show(self.before);
+        }
         self.fit();
         let (page, pads) = (&self.pages[self.page], &self.pads[self.pad]);
         let topics = [page.topics(), pads.topics()].concat();
@@ -306,8 +328,8 @@ impl Ui {
         let mut l = Lamps::new(self.power.map_or(Power::Usb, |p| p.0)); // until we know: the careful one
         if self.ready() {
             self.buttons(&mut l);
-            self.pages[self.page].lamps(&self.ctx, &mut l);
             self.pads[self.pad].lamps(&self.ctx, &mut l);
+            self.pages[self.page].lamps(&self.ctx, &mut l);
         }
         l.done()
     }

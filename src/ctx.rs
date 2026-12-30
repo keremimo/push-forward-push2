@@ -102,6 +102,11 @@ pub struct Ctx {
     /// Topics out of [`WANTED`] that are on.
     wanted: Vec<&'static str>,
     said: Option<(String, Duration)>,
+    /// How often Live went or came. Another number: what Live called something before counts no more.
+    pub times: u32,
+    /// The drum pad that is picked: Live's number of its rack, and its note.
+    pub drum_pad: Option<(u64, u8)>,
+    left: bool,
 }
 
 impl Ctx {
@@ -124,7 +129,19 @@ impl Ctx {
             take: Take::default(),
             wanted: vec![],
             said: None,
+            times: 0,
+            drum_pad: None,
+            left: false,
         }
+    }
+
+    /// Closes the page, if it is a passing one.
+    pub fn leave(&mut self) {
+        self.left = true;
+    }
+
+    pub(crate) fn left(&mut self) -> bool {
+        std::mem::take(&mut self.left)
     }
 
     pub fn state(&self) -> State {
@@ -212,6 +229,7 @@ impl Ctx {
     /// Live went or came: another Set can be open.
     fn away(&mut self) {
         self.forget();
+        (self.times, self.drum_pad) = (self.times + 1, None);
         (self.own, self.take) = (Own::default(), Take::default());
     }
 

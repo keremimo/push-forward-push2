@@ -4,6 +4,7 @@ mod device;
 mod mix;
 mod notes;
 mod own;
+mod passing;
 mod power;
 mod probe;
 mod session;

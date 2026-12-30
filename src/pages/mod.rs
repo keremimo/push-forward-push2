@@ -25,6 +25,14 @@ pub trait Page {
     /// Its button was pressed, also when it is open already.
     fn open(&mut self, _: &mut Ctx) {}
 
+    /// Another page opens, or the Push 2 is gone.
+    fn close(&mut self, _: &mut Ctx) {}
+
+    /// It is there only for a moment: after [`Ctx::leave`] the page before it comes back.
+    fn passing(&self) -> bool {
+        false
+    }
+
     /// First of all: all but the pads and the scene buttons. True: it was for us. Take only what you use, the rest is
     /// for the pads and then for `ui`.
     fn input(&mut self, ctx: &mut Ctx, i: Input) -> bool;
