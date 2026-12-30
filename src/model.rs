@@ -104,7 +104,7 @@ fn param(v: &Value) -> Option<Param> {
         v: v["v"].as_f64()?.clamp(min, max),
         min,
         max,
-        text: text(&v["display"]),
+        text: text(&v["display"]).trim().into(), // some plugins fill it up with spaces
         whole: yes(&v["quantized"]),
         enabled: v["enabled"].as_bool() != Some(false), // a mixer does not say
     })
@@ -125,6 +125,11 @@ fn track(v: &Value) -> Track {
 /// Topic `tracks`: all tracks, and the master.
 pub fn tracks(v: &Value) -> (Vec<Track>, Option<Track>) {
     (list(&v["tracks"]).iter().map(track).collect(), v["master"].is_object().then(|| track(&v["master"])))
+}
+
+/// Topic `tracks` too: the track that is selected on the Push 3. None: a return track or the master.
+pub fn selected_track(v: &Value) -> Option<usize> {
+    usize::try_from(v["selected"].as_u64()?).ok()
 }
 
 /// Topic `session`.
@@ -267,6 +272,8 @@ mod tests {
         assert_eq!((one.sends.len(), one.sends[0].index), (1, 1)); // the number that Live knows it by
         assert_eq!((&all[1].volume, &all[1].pan, all[1].sends.len(), all[1].solo), (&None, &None, 0, true));
         assert_eq!(master.unwrap().volume.unwrap().text, "-14.0 dB");
+        assert_eq!(selected_track(&v), Some(0));
+        assert_eq!(selected_track(&json!({"selected": "return:0"})), None);
     }
 
     #[test]
@@ -299,7 +306,7 @@ mod tests {
     }
 
     fn cutoff() -> Value {
-        json!({"i": 3, "name": "Cutoff", "v": 0.5, "min": 0.0, "max": 1.0, "default": 1.0, "display": "1.2 kHz",
+        json!({"i": 3, "name": "Cutoff", "v": 0.5, "min": 0.0, "max": 1.0, "default": 1.0, "display": "  1.2 kHz",
                "quantized": false, "auto": 0, "enabled": false})
     }
 

@@ -4,5 +4,6 @@
 pub mod keys;
 pub mod lights;
 pub mod model;
+pub mod paint;
 pub mod turn;
 pub mod ui;

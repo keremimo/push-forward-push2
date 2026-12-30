@@ -58,7 +58,34 @@ pub struct View {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Body {
+    /// Nothing else can be shown.
     Say(&'static str),
+    Mix(MixView),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct MixView {
+    /// What the knobs can do, and what they do.
+    pub modes: Vec<String>,
+    pub mode: usize,
+    /// 8 at most.
+    pub columns: Vec<Column>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Column {
+    pub track: Name,
+    pub knob: Option<Knob>,
+}
+
+/// A track in the row below.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Name {
+    pub text: String,
+    pub color: u32,
+    pub mute: bool,
+    pub solo: bool,
+    pub picked: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -67,6 +94,8 @@ pub struct Knob {
     pub text: String,
     /// From 0 to 1.
     pub at: f64,
+    /// Starts in the middle, as pan does.
+    pub middle: bool,
     /// Can be turned.
     pub on: bool,
 }
@@ -76,6 +105,29 @@ pub struct Knob {
 enum What {
     Tempo,
     Master,
+    Volume(usize),
+    Pan(usize),
+    Send(usize, usize),
+}
+
+/// The start of the row of modes. Behind them: the sends.
+const VOLUME: usize = 0;
+const PAN: usize = 1;
+const SENDS: usize = 2;
+
+/// Live's own words for a value it did not tell us yet, as Live 13 writes them. None: we do not know them.
+fn words(what: What, v: f64) -> Option<String> {
+    let db = |zero: f64| (v >= 0.4).then(|| format!("{:.1} dB", (v - zero) * 40. + 0.)); // + 0.: no "-0.0"
+    match what {
+        What::Tempo => None,
+        What::Master | What::Volume(_) => db(0.85),
+        What::Send(..) => db(1.),
+        What::Pan(_) => Some(match (v * 50.).round() as i32 {
+            0 => "C".into(),
+            n if n < 0 => format!("{}L", -n),
+            n => format!("{n}R"),
+        }),
+    }
 }
 
 /// Buttons that are held.
@@ -92,6 +144,8 @@ struct Held {
 struct Set {
     tracks: Vec<Track>,
     master: Option<Track>,
+    /// On the Push 3.
+    selected: Option<usize>,
     grid: Grid,
     transport: Transport,
 }
@@ -102,6 +156,7 @@ struct Kept {
     /// Top left pad.
     track: usize,
     scene: usize,
+    /// VOLUME, PAN, SENDS + n.
     knobs: usize,
 }
 
@@ -134,6 +189,8 @@ pub struct Ui {
     held: Held,
     script: Script,
     set: Set,
+    /// The track that was picked on the Push 2.
+    picked: Option<usize>,
     /// Pads that were pressed just now: track, scene, when.
     pressed: Vec<(usize, usize, Duration)>,
     turns: Turns<What>,
@@ -155,6 +212,7 @@ impl Ui {
             held: Held::default(),
             script: Script::new(NEEDS),
             set: Set::default(),
+            picked: None,
             pressed: vec![],
             turns: Turns::default(),
             asked: vec![],
@@ -215,7 +273,13 @@ impl Ui {
                     self.pressed.clear();
                     self.go(0, 0); // the Set can be smaller now
                 }
-                "tracks" => (self.set.tracks, self.set.master) = model::tracks(&data),
+                "tracks" => {
+                    (self.set.tracks, self.set.master) = model::tracks(&data);
+                    self.set.selected = model::selected_track(&data);
+                    if self.kept.knobs >= self.modes().len() {
+                        self.kept.knobs = VOLUME; // that send is gone
+                    }
+                }
                 "transport" => self.set.transport = model::transport(&data),
                 _ => {}
             },
@@ -276,6 +340,9 @@ impl Ui {
                 }
             }
             Input::Master(steps) => self.turn(What::Master, steps),
+            Input::Knob { n, steps } => self.turn(self.knob_of(usize::from(n)), steps),
+            Input::Upper(n) if usize::from(n) < self.modes().len() => self.kept.knobs = n.into(),
+            Input::Lower(n) => self.lower(self.kept.track + usize::from(n)),
             Input::Mix => self.kept.page = Page::Mix,
             Input::Device => self.kept.page = Page::Device,
             _ => {}
@@ -295,6 +362,38 @@ impl Ui {
         } else if self.clip(track, scene).is_some() {
             self.ask("session", "fire_clip", json!({"track": track, "scene": scene}));
             self.pressed.push((track, scene, self.now));
+        }
+    }
+
+    /// Mute and solo while their button is held, else picks the track.
+    fn lower(&mut self, track: usize) {
+        let Some(t) = self.set.tracks.get(track) else {
+            return;
+        };
+        if self.held.mute {
+            let on = !t.mute;
+            self.ask("track", "set", json!({"track": track, "mute": on}));
+        } else if self.held.solo {
+            let on = !t.solo;
+            self.ask("track", "set", json!({"track": track, "solo": on}));
+        } else {
+            self.picked = Some(track);
+        }
+    }
+
+    /// As many as there are buttons.
+    fn modes(&self) -> Vec<String> {
+        let sends = self.set.tracks.iter().map(|t| t.sends.len()).max().unwrap_or(0);
+        let sends = (b'A'..=b'Z').take(sends).map(|c| format!("Send {}", char::from(c)));
+        ["Volume", "Pan"].map(String::from).into_iter().chain(sends).take(EIGHT).collect()
+    }
+
+    fn knob_of(&self, n: usize) -> What {
+        let track = self.kept.track + n;
+        match self.kept.knobs {
+            VOLUME => What::Volume(track),
+            PAN => What::Pan(track),
+            send => What::Send(track, send - SENDS),
         }
     }
 
@@ -326,6 +425,9 @@ impl Ui {
                 enabled: true,
             }),
             What::Master => self.set.master.as_ref()?.volume.clone(),
+            What::Volume(t) => self.set.tracks.get(t)?.volume.clone(),
+            What::Pan(t) => self.set.tracks.get(t)?.pan.clone(),
+            What::Send(t, i) => self.set.tracks.get(t)?.sends.iter().find(|s| s.index == i).cloned(),
         }
     }
 
@@ -340,6 +442,9 @@ impl Ui {
         let id = match what {
             What::Tempo => self.script.ask("transport", "set_tempo", json!({"v": v})),
             What::Master => self.script.ask("track", "set", json!({"track": "master", "volume": v})),
+            What::Volume(t) => self.script.ask("track", "set", json!({"track": t, "volume": v})),
+            What::Pan(t) => self.script.ask("track", "set", json!({"track": t, "pan": v})),
+            What::Send(t, i) => self.script.ask("track", "set", json!({"track": t, "send": {"index": i, "value": v}})),
         };
         self.asked.push((id, what));
     }
@@ -375,7 +480,14 @@ impl Ui {
     fn knob(&self, what: What) -> Option<Knob> {
         let p = self.param(what)?;
         let v = self.turns.shown(what, p.v, self.now);
-        Some(Knob { name: p.name, text: p.text, at: (v - p.min) / (p.max - p.min), on: p.enabled })
+        let text = if v == p.v { None } else { words(what, v) };
+        Some(Knob {
+            name: p.name,
+            text: text.unwrap_or(p.text),
+            at: (v - p.min) / (p.max - p.min),
+            middle: p.min == -p.max,
+            on: p.enabled,
+        })
     }
 
     fn view(&self) -> View {
@@ -393,8 +505,30 @@ impl Ui {
         match self.script.state() {
             State::Away => Body::Say("LIVE IS NOT THERE"),
             State::Old => Body::Say("UPDATE PUSHFORWARD, THEN RESTART LIVE"),
-            State::Ready => Body::Say(""),
+            State::Ready => Body::Mix(self.mix()),
         }
+    }
+
+    fn mix(&self) -> MixView {
+        let names = self.names().into_iter().enumerate();
+        MixView {
+            modes: self.modes(),
+            mode: self.kept.knobs,
+            columns: names.map(|(n, track)| Column { track, knob: self.knob(self.knob_of(n)) }).collect(),
+        }
+    }
+
+    /// The tracks above the pads.
+    fn names(&self) -> Vec<Name> {
+        let picked = self.picked.or(self.set.selected);
+        let name = |(i, t): (usize, &Track)| Name {
+            text: t.name.clone(),
+            color: t.color,
+            mute: t.mute,
+            solo: t.solo,
+            picked: picked == Some(i),
+        };
+        self.set.tracks.iter().enumerate().skip(self.kept.track).take(EIGHT).map(name).collect()
     }
 
     fn lights(&self) -> Lights {
@@ -451,6 +585,16 @@ impl Ui {
             lamp(b::CC_DPAD_UP, can(k.scene > 0), WHITE),
             lamp(b::CC_DPAD_DOWN, can(k.scene + EIGHT < g.scenes), WHITE),
         ];
+        let names = self.names();
+        let modes = self.modes().len();
+        for n in 0..8 {
+            let i = usize::from(n);
+            let mode = if i == k.knobs { Lamp::On } else { can(i < modes) };
+            all.push(lamp(b::CC_SCREEN_TOP_1 + n, mode, WHITE));
+            let name = names.get(i);
+            let track = name.map_or(Lamp::Off, |n| on(n.picked));
+            all.push(lamp(b::CC_SCREEN_BOT_1 + n, track, name.map_or(0, |n| lights::clip(n.color))));
+        }
         all.extend((0..8).map(|row| lamp(b::CC_SCENE_132T - row, can(k.scene + usize::from(row) < g.scenes), WHITE)));
         all
     }

@@ -383,3 +383,102 @@ fn odd_settings_give_the_start_values() {
     b.set(12, 10);
     assert_eq!(b.place(), (4, 2));
 }
+
+fn mix(b: &Bench) -> &MixView {
+    match &b.view.as_ref().unwrap().body {
+        Body::Mix(m) => m,
+        other => panic!("{other:?}"),
+    }
+}
+
+fn set_track(track: usize, more: Value) -> Value {
+    let mut v = json!({"ns": "track", "cmd": "set", "track": track});
+    v.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+    v
+}
+
+#[test]
+fn upper_buttons_choose_what_the_knobs_do() {
+    let mut b = Bench::ready();
+    assert_eq!((mix(&b).modes.join(" "), mix(&b).mode), ("Volume Pan Send A Send B".into(), 0));
+    for _ in 0..3 {
+        b.press(Input::Arrow(Dir::Right));
+    }
+    let k = |steps| Input::Knob { n: 3, steps };
+    assert_eq!(b.press(k(2)), [set_track(6, json!({"volume": 0.86}))]);
+    assert_eq!(b.press(Input::Upper(1)), [] as [Value; 0]);
+    assert_eq!(b.press(k(-10)), [set_track(6, json!({"pan": -0.1}))]);
+    b.press(Input::Upper(3));
+    assert_eq!(b.press(k(2)), [set_track(6, json!({"send": {"index": 1, "value": 0.51}}))]);
+    b.press(Input::Upper(4)); // nothing there
+    assert_eq!(mix(&b).mode, 3);
+    b.topic("tracks", tracks(12, 1));
+    assert_eq!(mix(&b).mode, 0);
+}
+
+#[test]
+fn a_turned_knob_shows_its_value_before_live_says_it() {
+    let mut b = Bench::ready();
+    let knob = |b: &Bench| mix(b).columns[0].knob.clone().unwrap();
+    assert_eq!(knob(&b).text, "live says");
+    let sent = b.all(Msg::Input(Input::Knob { n: 0, steps: 10 }));
+    assert_eq!((knob(&b).at, knob(&b).text.as_str()), (0.9, "2.0 dB"));
+    b.answer(sent[0].0, json!({"changed": ["volume"]}));
+    b.topic("tracks", tracks(12, 2)); // still the old value
+    assert_eq!(knob(&b).at, 0.9);
+    b.wait(600);
+    assert_eq!((knob(&b).at, knob(&b).text.as_str()), (0.85, "live says"));
+    b.press(Input::Upper(1));
+    b.press(Input::Knob { n: 0, steps: -20 });
+    assert_eq!((knob(&b).at, knob(&b).text.as_str()), (0.4, "10L"));
+    b.press(Input::Upper(2));
+    b.press(Input::Knob { n: 0, steps: 20 });
+    assert_eq!(knob(&b).text, "-16.0 dB");
+}
+
+#[test]
+fn a_track_without_a_mixer_has_no_knob() {
+    let mut b = Bench::ready();
+    let mut v = tracks(3, 0);
+    v["tracks"][1] = json!({"name": "2-MIDI", "color": 0});
+    b.topic("tracks", v);
+    b.topic("session", session(3, 8));
+    assert_eq!(mix(&b).columns.len(), 3);
+    assert_eq!(mix(&b).columns[1].knob, None);
+    for n in [1, 3, 7] {
+        assert_eq!(b.press(Input::Knob { n, steps: 1 }), [] as [Value; 0]);
+    }
+}
+
+#[test]
+fn lower_buttons_mute_solo_or_pick() {
+    let mut b = Bench::ready();
+    b.press(Input::Arrow(Dir::Right));
+    b.press(Input::Mute(true));
+    assert_eq!(b.press(Input::Lower(1)), [set_track(2, json!({"mute": false}))]); // is muted
+    assert_eq!(b.press(Input::Lower(2)), [set_track(3, json!({"mute": true}))]);
+    b.press(Input::Mute(false));
+    b.press(Input::Solo(true));
+    assert_eq!(b.press(Input::Lower(0)), [set_track(1, json!({"solo": true}))]);
+    b.press(Input::Solo(false));
+    assert_eq!(b.press(Input::Lower(2)), [] as [Value; 0]);
+    let picked: Vec<_> = mix(&b).columns.iter().map(|c| c.track.picked).collect();
+    assert_eq!(picked, [false, false, true, false, false, false, false, false]);
+    assert!(mix(&b).columns[1].track.mute);
+    b.set(2, 1);
+    b.press(Input::Mute(true));
+    assert_eq!(b.press(Input::Lower(5)), [] as [Value; 0]);
+}
+
+#[test]
+fn the_track_of_the_push_3_is_marked_until_one_is_picked() {
+    let mut b = Bench::ready();
+    let mut v = tracks(12, 2);
+    v["selected"] = 4.into();
+    b.topic("tracks", v.clone());
+    let picked = |b: &Bench| mix(b).columns.iter().position(|c| c.track.picked);
+    assert_eq!(picked(&b), Some(4));
+    b.press(Input::Lower(1));
+    b.topic("tracks", v);
+    assert_eq!(picked(&b), Some(1));
+}
