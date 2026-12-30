@@ -25,6 +25,8 @@ pub enum What {
 pub enum Switch {
     Mute(u64),
     Solo(u64),
+    /// The tracks of a group are hidden.
+    Fold(u64),
     Metronome,
     SessionRecord,
     RecordMode,
@@ -186,6 +188,7 @@ impl Ctx {
         Some(match what {
             Switch::Mute(t) => &mut self.find_mut(t)?.mute,
             Switch::Solo(t) => &mut self.find_mut(t)?.solo,
+            Switch::Fold(t) => self.find_mut(t)?.folded.as_mut()?,
             Switch::Metronome => &mut self.set.transport.metronome,
             Switch::SessionRecord => &mut self.set.transport.session_record,
             Switch::RecordMode => &mut self.set.transport.record_mode,
@@ -225,6 +228,7 @@ impl Ctx {
         let (ns, cmd, more) = match what {
             Switch::Mute(t) => ("track", "set", json!({"track": track_ref(t), "mute": on})),
             Switch::Solo(t) => ("track", "set", json!({"track": track_ref(t), "solo": on})),
+            Switch::Fold(t) => ("track", "set", json!({"track": track_ref(t), "fold": on})),
             Switch::Metronome => ("transport", "set", json!({"metronome": on})),
             Switch::SessionRecord => ("transport", "set", json!({"session_record": on})),
             Switch::RecordMode => ("transport", "set", json!({"record_mode": on})),

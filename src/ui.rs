@@ -1,6 +1,7 @@
 //! Puts page and pads together: who gets an input, the buttons that always do the same, and what goes out. No thread, no
 //! clock, no Push in here: news comes in, and what shall be shown and sent comes out.
 
+use crate::alone;
 use crate::ctx::{Ctx, News, Pad, Switch, What};
 use crate::keys::{Button, Enc, Input};
 use crate::lights::{BLUE, GREEN, Lamp, Lamps, Lights, RED, WHITE, YELLOW};
@@ -188,6 +189,7 @@ impl Ui {
             }
             Input::Touch(e, _) => e != Enc::Swing,
             Input::Press(b) => self.press(b),
+            Input::Short(b) => alone::short(&mut self.ctx, b),
             _ => false,
         }
     }
@@ -334,8 +336,16 @@ impl Ui {
     /// Those that `press` takes, and those that others look at while they are held.
     fn buttons(&self, l: &mut Lamps) {
         let (t, held) = (&self.ctx.set.transport, &self.ctx.held);
-        for (b, color) in [(Button::Shift, WHITE), (Button::StopClip, RED), (Button::Mute, YELLOW), (Button::Solo, BLUE)] {
-            l.on(b, held.is(b), color);
+        let own = self.ctx.track_id().and_then(|id| self.ctx.find_track(id));
+        for (b, on, color) in [
+            (Button::Shift, false, WHITE),
+            (Button::Delete, false, WHITE),
+            (Button::Master, self.ctx.on_master(), WHITE),
+            (Button::StopClip, false, RED),
+            (Button::Mute, own.is_some_and(|t| t.mute), YELLOW),
+            (Button::Solo, own.is_some_and(|t| t.solo), BLUE),
+        ] {
+            l.on(b, on || held.is(b), color);
         }
         l.on(Button::Play, t.playing, GREEN);
         l.on(Button::Record, t.session_record || t.record_mode, RED);

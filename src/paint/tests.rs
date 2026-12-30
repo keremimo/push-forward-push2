@@ -3,7 +3,7 @@ use super::*;
 use crate::model::Note;
 use crate::pages::choices::{Choice, ChoicesView};
 use crate::pages::device::{DeviceView, Tab};
-use crate::pages::mix::{Column, MixView};
+use crate::pages::mix::MixView;
 use std::fs::File;
 use std::io::BufWriter;
 
@@ -22,11 +22,16 @@ fn view(body: Body) -> View {
 
 fn mix(columns: usize, text: &str) -> View {
     let modes = ["Volume", "Pan", "Send A", "Send B"].map(String::from).to_vec();
-    let column = |i: usize| {
-        let k = knob("", ["0.0 dB", "-6.2 dB", "-inf dB", "25L"][i % 4], i as f64 / 7.);
-        Column { track: name(text, i), knob: (i != 5).then_some(k) }
-    };
-    view(Body::Mix(MixView { modes, mode: 0, columns: (0..columns).map(column).collect() }))
+    let k = |i: usize| (i != 5).then(|| knob("", ["0.0 dB", "-6.2 dB", "-inf dB", "25L"][i % 4], i as f64 / 7.));
+    view(Body::Mix(MixView {
+        modes,
+        mode: Some(0),
+        returns: (columns > 0).then_some(false),
+        alone: None,
+        more: (false, false),
+        knobs: (0..columns).map(k).collect(),
+        tracks: (0..columns).map(|i| name(text, i)).collect(),
+    }))
 }
 
 fn tab(name: &str) -> Tab {
@@ -144,11 +149,11 @@ fn what_is_picked_and_what_is_turned_can_be_seen() {
         }
         draw(&v).pixels() != draw(&base).pixels()
     };
-    assert!(changed(|m| m.mode = 1));
-    assert!(changed(|m| m.columns[3].track.picked = true));
-    assert!(changed(|m| m.columns[3].track.mute = true));
-    assert!(changed(|m| m.columns[3].track.solo = true));
-    assert!(changed(|m| m.columns[3].knob.as_mut().unwrap().at = 0.));
+    assert!(changed(|m| m.mode = Some(1)));
+    assert!(changed(|m| m.tracks[3].picked = true));
+    assert!(changed(|m| m.tracks[3].mute = true));
+    assert!(changed(|m| m.tracks[3].solo = true));
+    assert!(changed(|m| m.knobs[3].as_mut().unwrap().at = 0.));
 }
 
 #[test]

@@ -35,6 +35,8 @@ pub(super) struct Own {
     pub notes: Option<(f64, f64)>,
     /// How many tracks and scenes Live tells of. Not set: 8 x 8.
     pub size: Option<(usize, usize)>,
+    /// Track and device before the master was picked with its button.
+    pub(super) before: Option<(Pick, Pick)>,
     /// What Live has. Empty: nothing.
     pub(super) sent: Map<String, Value>,
 }
@@ -160,7 +162,7 @@ impl Ctx {
     }
 
     /// The same one again: nothing. Live would not tell it once more, and we would wait for ever.
-    fn aim(&mut self, at: Pick) {
+    pub(super) fn aim(&mut self, at: Pick) {
         let first = self.track().map(|t| t.devices.first().map_or(0, |d| d.id));
         let (at, none) = match (at, first) {
             (Pick::First, Some(0)) => (at, true),

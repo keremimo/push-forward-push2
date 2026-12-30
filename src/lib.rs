@@ -7,6 +7,7 @@ pub fn log(line: std::fmt::Arguments) {
     let _ = writeln!(std::io::stderr(), "{line}");
 }
 
+pub mod alone;
 pub mod clock;
 pub mod ctx;
 pub mod keys;

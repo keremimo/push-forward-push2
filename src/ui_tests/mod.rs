@@ -1,7 +1,9 @@
 //! `Ui` with a made-up Live. Each track, scene, clip, device and parameter of it has a number, as in the real one.
 
+mod alone;
 mod device;
 mod mix;
+mod mixer;
 mod notes;
 mod own;
 mod power;

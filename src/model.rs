@@ -41,6 +41,8 @@ pub struct Track {
     pub mute: bool,
     pub solo: bool,
     pub arm: bool,
+    /// Its tracks are hidden in Live. None: it is no group.
+    pub folded: Option<bool>,
     /// None: has no mixer.
     pub volume: Option<Param>,
     pub pan: Option<Param>,
@@ -132,6 +134,7 @@ fn track(v: &Value) -> Track {
         mute: yes(&v["mute"]),
         solo: yes(&v["solo"]),
         arm: yes(&v["arm"]),
+        folded: yes(&v["foldable"]).then(|| yes(&v["folded"])),
         volume: param(&v["volume"]),
         pan: param(&v["pan"]),
         sends: sends(&v["sends"]),
