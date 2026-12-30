@@ -1,6 +1,7 @@
 //! What the screen shows, with the knobs and the buttons at it. A new page: a file here, a line in [`all`], a line in
 //! `view::Body` and one in `paint`. See BUILDING.md.
 
+pub mod browse;
 pub mod choices;
 pub mod device;
 pub mod mix;
@@ -58,7 +59,9 @@ pub trait Page {
 
 /// The first one is there at the first start.
 pub fn all(ctx: &mut Ctx) -> Vec<Box<dyn Page>> {
-    vec![Box::new(mix::Mix::new(ctx)), Box::new(device::DevicePage::default())]
+    let mut all: Vec<Box<dyn Page>> = vec![Box::new(mix::Mix::new(ctx)), Box::new(device::DevicePage::default())];
+    all.extend(browse::Way::ALL.map(|w| Box::new(browse::Browse::new(w)) as Box<dyn Page>));
+    all
 }
 
 /// A button below the screen, on a page that shows the tracks there: mute and solo while their button is held, else it

@@ -1,6 +1,7 @@
 use super::notes::{Area, Roll};
 use super::*;
 use crate::model::Note;
+use crate::pages::browse::{BrowseView, LineView, ListView, PlaceView, Tone};
 use crate::pages::choices::{Choice, ChoicesView};
 use crate::pages::device::DeviceView;
 use crate::pages::mix::{Column, MixView};
@@ -63,6 +64,37 @@ fn scale() -> View {
             Choice::new("Layout", &["Fourths", "Thirds", "Sequent"], 0),
         ],
     }))
+}
+
+fn list(name: &str, count: &str, lines: &[&str], picked: usize) -> ListView {
+    let line = |l: &&str| LineView { text: l.trim_end_matches('>').into(), folder: l.ends_with('>'), dim: false };
+    ListView {
+        name: name.into(),
+        count: count.into(),
+        lines: lines.iter().map(line).collect(),
+        picked: (!lines.is_empty()).then_some(picked),
+        note: lines.is_empty().then_some("EMPTY"),
+    }
+}
+
+fn browse(lists: Vec<ListView>, on: usize, place: &str, tone: Tone) -> View {
+    let place = PlaceView { text: place.into(), tone };
+    view(Body::Browse(BrowseView { lists, on, choose: false, preview: true, place }))
+}
+
+fn sounds() -> Vec<ListView> {
+    let roots = ["Sounds>", "Drums>", "Instruments>", "Audio Effects>", "MIDI Effects>", "Max for Live>", "Plug-Ins>"];
+    let bass = ["Acid Reso Bass", "Analog Bass 1", "Basic Sub Sine", "Bass Guitar Long Name of a Preset", "Deep", "Dub", "Fat"];
+    vec![
+        list("BROWSE", "1/14", &roots, 0),
+        list(
+            "Sounds",
+            "3/17",
+            &["Ambient & Evolving>", "Bass>", "Brass>", "Guitar & Plucked>", "Mallets>", "Pad>", "Piano & Keys>"],
+            1,
+        ),
+        list("Bass", "4/212", &bass, 3),
+    ]
 }
 
 fn draw(v: &View) -> Canvas {
@@ -153,6 +185,42 @@ fn choices_do_not_overlap_and_the_picked_one_can_be_seen() {
     let all: Vec<_> = (0..40).map(|picked| draw(&choices(1, 40, picked, "")).pixels().to_vec()).collect();
     assert!(all.windows(2).all(|w| w[0] != w[1]));
     draw(&choices(9, 0, 0, "")); // odd ones
+}
+
+#[test]
+fn folders_do_not_overlap_and_what_is_picked_can_be_seen() {
+    let empty = draw(&browse(vec![], 0, "", Tone::Plain));
+    let long: Vec<_> = (0..4).map(|_| list(LONG, "9999/9999", &[LONG; 7], 3)).collect();
+    let c = draw(&browse(long.clone(), 2, LONG, Tone::Care));
+    for x in [240, 480, 720] {
+        for x in [x - 2, x - 1, x, x + 1] {
+            for y in (36..138).chain(0..20) {
+                assert_eq!(c.get(x, y), empty.get(x, y), "{x}, {y}");
+            }
+        }
+    }
+    // the words about the place touch no button
+    let short = draw(&browse(vec![], 0, "X", Tone::Care));
+    for (from, to) in [(120, 484), (717, 960)] {
+        assert!((from..to).all(|x| (138..160).all(|y| c.get(x, y) == short.get(x, y))));
+    }
+    let base = browse(sounds(), 2, "REPLACE Operator", Tone::Care);
+    let changed = |f: fn(&mut BrowseView)| {
+        let mut v = base.clone();
+        if let Body::Browse(b) = &mut v.body {
+            f(b);
+        }
+        draw(&v).pixels() != draw(&base).pixels()
+    };
+    assert!(changed(|b| b.on = 1));
+    assert!(changed(|b| b.lists[2].picked = Some(4)));
+    assert!(changed(|b| b.lists[0].picked = Some(4)));
+    assert!(changed(|b| b.lists[2].lines[0].folder = true));
+    assert!(changed(|b| b.lists[2].lines[0].dim = true));
+    assert!(changed(|b| b.lists[2].note = Some("...")));
+    assert!(changed(|b| b.preview = false));
+    assert!(changed(|b| b.place.tone = Tone::Busy));
+    assert!(changed(|b| b.choose = true));
 }
 
 #[test]
@@ -261,6 +329,16 @@ fn pages() {
         ("big", View { big: Some((knob("3-Audio VOLUME", "-12.5 dB", 0.6), Some(2))), ..mix(8, "1-Serum 2") }),
         ("big-side", View { big: Some((knob("TEMPO", "120.00 BPM", 0.1), None)), ..device(8, "Cutoff") }),
         ("said", View { said: Some("THE PADS PLAY ONLY MIDI TRACKS".into()), ..mix(8, "1-Serum 2") }),
+        ("browse", browse(sounds(), 2, "REPLACE Operator", Tone::Care)),
+        ("browse-roots", {
+            let mut lists = sounds()[..2].to_vec();
+            [0, 1, 2, 4].into_iter().for_each(|n| lists[0].lines[n].dim = true);
+            browse(lists, 0, "NO MIDI EFFECTS ON A RETURN TRACK", Tone::No)
+        }),
+        ("browse-loading", browse(sounds(), 2, "LOADING Bass Guitar Long Name of a Preset", Tone::Busy)),
+        ("browse-long", browse((0..4).map(|_| list(LONG, "1234/9999", &[LONG; 7], 3)).collect(), 2, LONG, Tone::Plain)),
+        ("browse-empty", browse([sounds()[..2].to_vec(), vec![list("Bass", "", &[], 0)]].concat(), 1, "", Tone::Plain)),
+        ("browse-track", { view(Body::Browse(BrowseView { choose: true, ..BrowseView::default() })) }),
         ("away", view(Body::Say("LIVE IS NOT THERE"))),
         ("old", view(Body::Say("UPDATE PUSHFORWARD, THEN RESTART LIVE"))),
     ] {

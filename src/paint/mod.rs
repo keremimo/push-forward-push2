@@ -1,6 +1,7 @@
 //! The picture, 960 x 160. From the top: what the upper buttons do, a line about the Set, the knobs, the tracks. One file
 //! for each body, and here what they share.
 
+mod browse;
 mod choices;
 mod device;
 mod mix;
@@ -113,6 +114,7 @@ pub fn paint(c: &mut Canvas, v: &View) {
         Body::Mix(m) => mix::draw(&mut p, m),
         Body::Device(d) => device::draw(&mut p, d),
         Body::Choices(c) => choices::draw(&mut p, c),
+        Body::Browse(b) => browse::draw(&mut p, b),
     }
     about(&mut p, v);
     if let Some((k, column)) = &v.big {

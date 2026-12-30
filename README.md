@@ -75,7 +75,37 @@ Press **Device**. The 8 knobs turn 8 parameters of a device. **Page** left and r
 The lock stays when the device or its track is moved or gets a new name. It ends when one of them is deleted, and when
 Live restarts. A device in a rack or on a return track is shown when you select it on the Push 3.
 
-## On both pages
+## Browser
+
+![The Browse page: folders from left to right, and what Load does](docs/browse.png)
+
+| Press | What you pick is loaded |
+|---|---|
+| **Browse** | In place of the picked device. An effect never replaces an instrument, it goes on the track. With a drum pad picked: onto that pad. **Shift + Browse**: not onto the pad |
+| **Add Device** | After the picked device. **Shift + Add Device**: before it. No device: on the track |
+| **Add Track** | On a new track. First press the button below **MIDI**, **AUDIO** or **RETURN**. The track stays, also when you load nothing |
+
+The folders are beside each other. On the right of the picked folder you see what is in it. Each list has two knobs:
+
+| Control | What it does |
+|---|---|
+| Left knob of a list | One line at a time |
+| Right knob of a list | Ten lines at a time |
+| Arrows up and down | One line. With **Shift**: ten |
+| Arrow right, arrow left | Into the folder, and out of it |
+| Buttons above a list | Go to this list |
+| Buttons below the screen | **PREVIEW**, **CLOSE**, **LOAD**, **LOAD + STAY** |
+
+- To the left of **LOAD** you see what it does, for example `REPLACE Operator` or `AFTER EQ Eight`. If the track does not take
+  what you picked, you see why.
+- **LOAD** closes the page. **LOAD + STAY** goes to the next line, so that you can try sounds. The next one replaces the one you
+  loaded before.
+- **PREVIEW** plays the picked sound when you stop turning. It is off until you turn it on.
+- The button that opened the page closes it too. Each of the three buttons keeps its own place in the folders until the
+  add-on ends.
+- **Undo** takes a load back.
+
+## On all pages
 
 | Control | What it does |
 |---|---|
@@ -102,7 +132,7 @@ You can plug in the power supply at any time. The lights get bright a few second
 
 ## What it does not do
 
-- It has no step sequencer, no drum layout, no Repeat and no browser.
+- It has no step sequencer, no drum layout and no Repeat.
 - It does not open racks: you cannot go to a device in a rack with the buttons of the Push 2.
 - It makes no new clips. An empty pad does nothing.
 - The swing knob and the second pedal do nothing.

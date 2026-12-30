@@ -48,8 +48,8 @@ fn unused() {
         .chain(others);
     let names: Vec<_> = all.filter(|i| !used(*i)).map(|i| format!("{i:?}")).collect();
     let want = "\
-        Press(Master) Press(Setup) Press(Layout) Press(Convert) Press(Select) Press(AddDevice) Press(AddTrack) Press(Repeat) \
-        Press(Accent) Press(Scale) Press(User) Press(New) Press(Duplicate) Press(Automate) Press(FixedLength) Press(Browse) \
+        Press(Master) Press(Setup) Press(Layout) Press(Convert) Press(Select) Press(Repeat) \
+        Press(Accent) Press(Scale) Press(User) Press(New) Press(Duplicate) Press(Automate) Press(FixedLength) \
         Press(Clip) Press(Quantize) Press(DoubleLoop) Press(Delete) Turn(Swing, 1) Touch(Swing, true) StripTouch(true) \
         Pedal(1, 127)";
     assert_eq!(names.join(" "), want);

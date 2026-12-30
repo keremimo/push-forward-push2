@@ -19,6 +19,10 @@ impl Kept {
         self.0.get(name).and_then(Value::as_str).unwrap_or_default()
     }
 
+    pub fn is(&self, name: &str) -> bool {
+        self.0.get(name).and_then(Value::as_bool).unwrap_or_default()
+    }
+
     /// Null: forget it.
     pub fn set(&mut self, name: &str, v: impl Into<Value>) {
         match v.into() {

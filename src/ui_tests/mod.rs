@@ -1,5 +1,7 @@
 //! `Ui` with a made-up Live. Each track, scene, clip, device and parameter of it has a number, as in the real one.
 
+mod browse;
+mod browse_load;
 mod device;
 mod mix;
 mod notes;
@@ -8,6 +10,7 @@ mod passing;
 mod power;
 mod probe;
 mod session;
+mod shelf;
 mod unused;
 
 use super::*;

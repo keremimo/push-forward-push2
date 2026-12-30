@@ -106,6 +106,8 @@ pub struct OnTrack {
     pub id: u64,
     pub name: String,
     pub class: String,
+    /// As Live counts: 1 instrument, 2 audio effect, 4 MIDI effect. 0: it did not say.
+    pub kind: u8,
     pub on: bool,
     pub chains: usize,
     pub drums: bool,
@@ -259,6 +261,7 @@ fn on_track(v: &Value) -> OnTrack {
         id: id(v),
         name: text(&v["name"]),
         class: text(&v["class"]),
+        kind: v["type"].as_u64().unwrap_or(0).min(9) as u8,
         on: v["on"].as_bool() != Some(false),
         chains: count(&v["chains"]),
         drums: yes(&v["drums"]),

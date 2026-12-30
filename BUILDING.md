@@ -20,6 +20,9 @@ The traits are in `src/pages/mod.rs` and `src/pads/mod.rs`, with a comment on ea
 The page, then the pads, then `ui.rs`. Pads, pressure and scene buttons skip the page. `input` returns `true` if it was for
 you: then nobody else gets it. Presses and releases both come. After a short press that nobody used, `Input::Short` comes too.
 
+A page that is there only for a moment says so with `passing`. After `ctx.leave()` the page before it comes back. `close` is the
+place to stop what plays or waits. An answer from Live comes to its page also after that. `pages/browse` is an example.
+
 Held buttons are in `ctx.held`. `is` only looks. `with` also marks the button as used, so that letting it go does nothing.
 
 Return the value for a knob in `Page::knob`. Turning it, showing it large and sending it is done for you.
