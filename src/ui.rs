@@ -407,7 +407,14 @@ impl Ui {
             scene: ctx.place().1,
             note: match self.power {
                 // it can stay for hours: what just happened goes first
-                _ if ctx.stage >= Stage::Dark => Some("LIGHTS OFF: PLUG IN ITS POWER SUPPLY").filter(|_| ctx.said().is_none()),
+                p if ctx.stage >= Stage::Dark => Some(match p {
+                    Some((Power::Own, _)) => "LIGHTS OFF: CHECK THE USB CABLE AND ITS PLUGS",
+                    _ => "LIGHTS OFF: PLUG IN ITS POWER SUPPLY",
+                })
+                .filter(|_| ctx.said().is_none()),
+                Some((Power::Own, at)) if ctx.now < at + NOTE && ctx.stage == Stage::Low => {
+                    Some("LOW LIGHT: CHECK THE USB CABLE AND ITS PLUGS")
+                }
                 Some((Power::Usb, at)) if ctx.now < at + NOTE && ctx.stage == Stage::Low => Some("LOW: USB POWER ONLY"),
                 Some((Power::Usb, at)) if ctx.now < at + NOTE => Some("DIM: USB POWER ONLY"),
                 _ => None,

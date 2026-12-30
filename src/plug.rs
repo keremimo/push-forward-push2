@@ -4,11 +4,14 @@
 use crate::keys::{Button, Input};
 use crate::power::{Power, Stage};
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// Back after so short a time: it fell off USB, nobody pulled it out.
 const DROP: Duration = Duration::from_secs(5);
+/// The same if it had been there for less than `SHORT`: who pulls it out then?
+const SLOW_DROP: Duration = Duration::from_secs(20);
+const SHORT: Duration = Duration::from_secs(10);
 /// Two drops in this time are too many. On a real Push there were six minutes between the first two, and seconds later on.
 /// A stage that ran so long without one held: it stays, and one drop alone counts no more.
 const NEAR: Duration = Duration::from_secs(600);
@@ -28,7 +31,10 @@ pub struct Plug<S> {
     there: Option<(PathBuf, S)>,
     /// What USB showed at the last look, ours or not.
     seen: Option<PathBuf>,
-    /// Since when USB shows none.
+    /// Since when, and the one that was there last.
+    since: Duration,
+    last: Option<PathBuf>,
+    /// USB shows none. Back until then: a drop.
     gone: Option<Duration>,
     stage: Stage,
     dropped: Option<Duration>,
@@ -36,6 +42,10 @@ pub struct Plug<S> {
     /// Hands off until then, and which pause is next.
     until: Duration,
     pauses: usize,
+    /// A hand has ended a pause. The next one does so only after a stage held.
+    hand: bool,
+    /// Its last answer, also from before the last plug.
+    supply: Option<Power>,
     /// It said where its power comes from, since it is there.
     answered: bool,
     /// The log knows that it is there.
@@ -51,12 +61,16 @@ impl<S> Default for Plug<S> {
         Self {
             there: None,
             seen: None,
+            since: Duration::ZERO,
+            last: None,
             gone: None,
             stage: Stage::All,
             dropped: None,
             drops: 0,
             until: Duration::ZERO,
             pauses: 0,
+            hand: false,
+            supply: None,
             answered: false,
             here: false,
             said: String::new(),
@@ -108,21 +122,27 @@ impl<S> Plug<S> {
 
     /// Counts the drops, also of one that is not ours now.
     fn watch(&mut self, device: Option<&PathBuf>, now: Duration) {
+        let mut between = false;
         if self.seen.as_ref() != device {
             if self.seen.is_some() {
-                self.gone = Some(now);
+                let back = if now < self.since + SHORT { SLOW_DROP } else { DROP };
+                self.gone = Some(now + back);
+                self.last = self.seen.take();
             }
-            self.seen = device.cloned();
+            if let Some(device) = device {
+                between = self.last.as_ref().is_some_and(|last| there_between(last, device));
+                (self.seen, self.since) = (Some(device.clone()), now);
+            }
         }
-        let Some(at) = self.gone else {
+        let Some(until) = self.gone else {
             return;
         };
-        let hand = now > at + DROP;
+        let hand = now > until && !between;
         if device.is_some() {
             self.gone = None;
             if !hand {
                 self.drop(now);
-            } else if self.stage == Stage::Off {
+            } else if self.stage == Stage::Off && !std::mem::replace(&mut self.hand, true) {
                 self.until = now; // its supply can be in
             }
         } else if hand && std::mem::take(&mut self.here) {
@@ -137,7 +157,7 @@ impl<S> Plug<S> {
             return; // not our doing
         }
         if self.dropped.replace(now).is_none_or(|last| now > last + NEAR) {
-            self.pauses = 0;
+            (self.pauses, self.hand) = (0, false);
             return;
         }
         let next = match self.stage {
@@ -168,7 +188,9 @@ impl<S> Plug<S> {
             }
         };
         self.stage = stage;
-        self.log(format!("Push 2: {what} (drop {})", self.drops));
+        let own = stage != Stage::All && self.supply == Some(Power::Own);
+        let look = if own { ". It has its own supply: look at the USB cable and its plugs" } else { "" };
+        self.log(format!("Push 2: {what} (drop {}){look}", self.drops));
     }
 
     fn log(&mut self, line: String) {
@@ -196,10 +218,10 @@ impl<S> Plug<S> {
         self.stage
     }
 
-    /// It said where its power comes from.
+    /// It said where its power comes from. Its supply came in: a new start. If it was in before, it is not the reason.
     pub fn power(&mut self, p: Power) {
         self.answered = self.there.is_some();
-        if p == Power::Own {
+        if self.supply.replace(p) == Some(Power::Usb) && p == Power::Own {
             self.afresh();
         }
     }
@@ -214,8 +236,17 @@ impl<S> Plug<S> {
 
     /// The reason for a lower stage can be gone.
     pub fn afresh(&mut self) {
-        (self.dropped, self.pauses) = (None, 0);
+        (self.dropped, self.pauses, self.hand) = (None, 0, false);
         self.go(Stage::All);
+    }
+}
+
+/// The kernel counts what comes to a bus, from 1 to 127 and again: one or more came between these two.
+fn there_between(last: &Path, now: &Path) -> bool {
+    let number = |p: &Path| p.file_name()?.to_str()?.parse().ok();
+    match (number(last), number(now)) {
+        (Some(a @ 1..=127_u8), Some(b @ 1..=127_u8)) if last.parent() == now.parent() => (b + 127 - a) % 127 > 1,
+        _ => false,
     }
 }
 

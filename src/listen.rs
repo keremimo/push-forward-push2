@@ -1,18 +1,29 @@
 //! The thread that hears the Push 2. Notes of the pads go out in it, the main loop gets the rest.
 
 use crate::program::News;
-use push_midi::{Addr, Event, Got, Names, Settled, Source, Stop, kind};
+use push_midi::kernel::{Buffer, Client, Kernel, MIDI_APP, Read, SUBS_WRITE, WRITE, Woken};
+use push_midi::{Addr, Event, Stop, events, kind};
 use push2::keys::{self, Input};
 use push2::power::power;
 use push2::ways::{self, Hands, Sink};
+use std::io;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering::SeqCst};
 use std::sync::mpsc::Sender;
 use std::thread;
+use std::time::Duration;
 
 /// Live takes the other one, "User Port".
 const PORT: &str = "Ableton Push 2 Live Port";
+/// Ours. It stays when the Push 2 goes, so that Live's list of ports does not change each time.
+const IN: &str = "Push 2 In";
 /// All who are connected to our port, as the kernel has it.
 const ALL: Addr = Addr { client: 254, port: 253 };
+/// The kernel does not wake us for lost events, only a read says so.
+const LOST: Duration = Duration::from_secs(5);
+
+/// The kernel tells our port right when one that was connected to it goes: "port unsubscribed" in its asequencer.h.
+const UNSUBSCRIBED: u8 = 67;
 
 /// The port that Live takes as the input of the own track. None: it could not be opened.
 pub struct Notes(pub Option<push_midi::Out>);
@@ -25,10 +36,10 @@ impl Sink for Notes {
     }
 }
 
-/// Also when the main loop ends by a mistake of ours: no note hangs.
-pub struct Quiet(pub Arc<Hands<Notes>>);
+/// Also when a thread ends by a mistake of ours: no note hangs.
+pub struct Quiet<S: Sink>(pub Arc<Hands<S>>);
 
-impl Drop for Quiet {
+impl<S: Sink> Drop for Quiet<S> {
     fn drop(&mut self) {
         self.0.put(ways::Table::silent());
         self.0.silence();
@@ -39,47 +50,111 @@ pub fn port() -> Option<Addr> {
     push_midi::ports().ok()?.into_iter().find(|p| p.name == PORT).map(|p| p.addr)
 }
 
-/// Listens to the Push 2 in a thread of its own until it is dropped.
-pub struct Ear(Arc<Stop>);
+/// Our port, and the thread that reads it until this is dropped.
+pub struct In<K: Kernel> {
+    client: Arc<Client<K>>,
+    stop: Arc<Stop>,
+    plug: Arc<AtomicU64>,
+}
 
-impl Drop for Ear {
+impl<K: Kernel> Drop for In<K> {
     fn drop(&mut self) {
-        self.0.stop();
+        self.stop.stop();
     }
 }
 
-impl Ear {
-    pub fn new(n: u64, settled: Arc<Settled>, hands: Arc<Hands<Notes>>, tx: Sender<News>) -> std::io::Result<Self> {
-        let stop = Arc::new(Stop::new()?);
-        let theirs = stop.clone();
+impl<K: Kernel<File: Send + Sync> + Send + Sync + 'static> In<K> {
+    pub fn open<S: Sink + Send + Sync + 'static>(kernel: K, hands: Arc<Hands<S>>, tx: Sender<News>) -> io::Result<Self> {
+        let mut client = Client::open(kernel)?;
+        client.no_block()?;
+        let _ = client.set_name("Push 2 add-on"); // only for people who look
+        client.create_port(IN, WRITE | SUBS_WRITE, MIDI_APP)?;
+        let (client, stop, plug) = (Arc::new(client), Arc::new(Stop::new()?), Arc::new(AtomicU64::new(0)));
+        let mut ear = Ear { pads: ways::Ear::new(hands.clone()), hands: hands.clone(), plug: plug.clone(), tx };
+        let (c, s) = (client.clone(), stop.clone());
         thread::spawn(move || {
-            let me = Names { client: Some("Push 2 add-on"), port: "Push 2 In" };
-            let mut connected = false;
-            let mut pads = ways::Ear::new(hands.clone());
-            push_midi::listen(&settled, me, Source::Named { name: PORT, or: None }, &theirs, |got| {
-                if !matches!(got, Got::Event(_)) {
-                    hands.silence(); // the end of a press can be lost
-                }
-                let news = match got {
-                    // the note first: it is on its way before anybody else gets to know
-                    Got::Event(Event::Fixed { kind, data, .. }) if pads.hear(kind, data) => None,
-                    Got::Connected { .. } if std::mem::replace(&mut connected, true) => Some(News::Holes(n)),
-                    Got::Connected { .. } => Some(News::Listens(n)),
-                    Got::Event(Event::SysEx { bytes, .. }) => power(bytes).map(|p| News::Power(n, p)),
-                    Got::Event(e) => hear(e).map(|i| News::Input(n, i)),
-                    Got::Lost => None,
-                };
-                if let Some(news) = news {
-                    let _ = tx.send(news);
-                }
-            });
-            hands.silence();
+            let _quiet = Quiet(hands);
+            read(&c, &s, |e| ear.hear(e));
         });
-        Ok(Self(stop))
+        Ok(Self { client, stop, plug })
     }
 }
 
-fn hear(e: Event) -> Option<Input> {
+impl<K: Kernel> In<K> {
+    /// From now on the Push 2 at `from`. The kernel ends it when the Push 2 goes.
+    pub fn connect(&self, from: Addr, plug: u64) -> io::Result<()> {
+        self.plug.store(plug, SeqCst);
+        match self.client.subscribe(from) {
+            Err(e) if e.kind() == io::ErrorKind::ResourceBusy => Ok(()), // we are
+            r => r,
+        }
+    }
+}
+
+/// Until `stop`. None: events were lost.
+fn read<K: Kernel>(client: &Client<K>, stop: &Stop, mut on: impl FnMut(Option<Event>)) {
+    let mut buf = Buffer::new();
+    let (mut more, mut broken) = (false, false);
+    loop {
+        let woken = client.wait(stop, if more { Duration::ZERO } else { LOST });
+        if woken == Woken::Stop {
+            return;
+        }
+        more = match client.read(&mut buf, woken == Woken::Data) {
+            Ok(Read::Bytes(bytes)) => {
+                events(bytes).for_each(|e| on(Some(e)));
+                true
+            }
+            Ok(Read::Overrun) => {
+                on(None);
+                true
+            }
+            Ok(Read::Again) => true,
+            Ok(Read::Empty) => false,
+            Err(e) => {
+                if !std::mem::replace(&mut broken, true) {
+                    push2::log(format_args!("{IN}: {e}"));
+                }
+                on(None);
+                thread::sleep(LOST); // it can be so for ever
+                false
+            }
+        };
+    }
+}
+
+struct Ear<S> {
+    pads: ways::Ear<S>,
+    hands: Arc<Hands<S>>,
+    plug: Arc<AtomicU64>,
+    tx: Sender<News>,
+}
+
+impl<S: Sink> Ear<S> {
+    fn hear(&mut self, e: Option<Event>) {
+        let plug = self.plug.load(SeqCst);
+        let news = match e {
+            None => {
+                self.hands.silence(); // the end of a press can be lost
+                Some(News::Holes(plug))
+            }
+            // the Push 2 went with a pad held. The look for it comes later
+            Some(Event::Fixed { kind: UNSUBSCRIBED, .. }) => {
+                self.hands.silence();
+                None
+            }
+            // the note first: it is on its way before anybody else gets to know
+            Some(Event::Fixed { kind, data, .. }) if self.pads.hear(kind, data) => None,
+            Some(Event::SysEx { bytes, .. }) => power(bytes).map(|p| News::Power(plug, p)),
+            Some(e) => input(e).map(|i| News::Input(plug, i)),
+        };
+        if let Some(news) = news {
+            let _ = self.tx.send(news);
+        }
+    }
+}
+
+fn input(e: Event) -> Option<Input> {
     let Event::Fixed { kind, data, .. } = e else {
         return None;
     };
@@ -93,3 +168,7 @@ fn hear(e: Event) -> Option<Input> {
         _ => None,
     }
 }
+
+#[cfg(test)]
+#[path = "listen_tests.rs"]
+mod tests;

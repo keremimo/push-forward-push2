@@ -345,15 +345,18 @@ the add-on goes down one step each time:
 | Low | It switched off twice in 10 minutes | Lights and screen are as low as possible. The screen says `LOW: USB POWER ONLY` for 5 seconds |
 | Lights off | Once more | No lights. The screen says `LIGHTS OFF: PLUG IN ITS POWER SUPPLY` |
 | No picture | Once more | No lights and a black screen. Pads, buttons and knobs still work. **Press Setup to try again**: the picture comes back, with low light |
-| Hands off | Once more | The add-on leaves the Push 2 alone: nothing works. After 1 minute it tries again without lights and picture, then after 5 minutes, then every 15 minutes. **To try at once, pull out the USB cable, wait 10 seconds, and plug it in again**. Then **Setup** brings the picture back |
+| Hands off | Once more | The add-on leaves the Push 2 alone: nothing works. After 1 minute it tries again without lights and picture, then after 5 minutes, then every 15 minutes. **To try at once, pull out the USB cable, wait half a minute, and plug it in again**. This works once, and again after 10 minutes without a problem. Then **Setup** brings the picture back |
 
 After 10 minutes without a problem, one more switch-off alone changes nothing. The add-on never goes up again by itself.
 It starts again with normal light when:
 
-- you plug in the power supply of the Push 2. It takes a few seconds. In "Hands off": pull out the USB cable too, as
-  above
+- you plug in the power supply of the Push 2. It takes a few seconds. If it was in already, that is no new start, see below. In
+  "Hands off": pull out the USB cable too, as above
 - you change **Lights** or **Screen** in Setup
 - the add-on starts again, for example with the Push 3.
+
+If it switches off with its power supply in, the steps are the same, but the screen says
+`LIGHTS OFF: CHECK THE USB CABLE AND ITS PLUGS`. Try another USB cable.
 
 The Setup page shows the step, for example `LOW: USB POWER`.
 
