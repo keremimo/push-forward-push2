@@ -1,0 +1,214 @@
+//! Knobs that are turned: the new value shows at once, Live gets only the newest one, and what Live says counts again
+//! when the hand has stopped.
+
+use crate::model::Param;
+use std::time::Duration;
+
+/// Live tells us old values for a while.
+const OURS: Duration = Duration::from_millis(600);
+/// The answer is lost.
+const LOST: Duration = Duration::from_secs(1);
+/// From one end to the other.
+const STEPS: f64 = 200.;
+const FINE_STEPS: f64 = 1000.;
+/// For one whole value. Fewer, and a switch jumps when the hand shakes.
+const STEPS_FOR_ONE: i32 = 8;
+
+struct Turn<K> {
+    k: K,
+    v: f64,
+    /// Steps that did not make a whole value yet.
+    rest: i32,
+    turned: Duration,
+    unsent: bool,
+    asked: Option<Duration>,
+}
+
+impl<K> Turn<K> {
+    fn ours(&self, now: Duration) -> bool {
+        self.unsent || now < self.turned + OURS
+    }
+}
+
+/// `K`: which value.
+pub struct Turns<K>(Vec<Turn<K>>);
+
+impl<K> Default for Turns<K> {
+    fn default() -> Self {
+        Self(vec![])
+    }
+}
+
+impl<K: Copy + Eq> Turns<K> {
+    /// `p`: as Live said last.
+    pub fn turn(&mut self, k: K, p: &Param, steps: i8, fine: bool, now: Duration) {
+        if !p.enabled {
+            return;
+        }
+        let i = self.0.iter().position(|t| t.k == k).unwrap_or_else(|| {
+            self.0.push(Turn { k, v: p.v, rest: 0, turned: Duration::ZERO, unsent: false, asked: None });
+            self.0.len() - 1
+        });
+        let t = &mut self.0[i];
+        if !t.ours(now) {
+            (t.v, t.rest) = (p.v, 0);
+        }
+        let by = if p.whole {
+            t.rest += i32::from(steps);
+            let whole = t.rest / STEPS_FOR_ONE;
+            t.rest %= STEPS_FOR_ONE;
+            f64::from(whole)
+        } else {
+            f64::from(steps) * (p.max - p.min) / if fine { FINE_STEPS } else { STEPS }
+        };
+        let v = (t.v + by).clamp(p.min, p.max);
+        t.unsent |= v != t.v;
+        t.v = v;
+        t.turned = now;
+    }
+
+    /// The value to show: ours while it is new, else `live`.
+    pub fn shown(&self, k: K, live: f64, now: Duration) -> f64 {
+        self.0.iter().find(|t| t.k == k && t.ours(now)).map_or(live, |t| t.v)
+    }
+
+    /// What goes to Live now: one open question for each value, at most.
+    pub fn send(&mut self, now: Duration) -> Vec<(K, f64)> {
+        let mut out = vec![];
+        for t in &mut self.0 {
+            if t.asked.is_some_and(|a| now >= a + LOST) {
+                t.asked = None;
+            }
+            if t.unsent && t.asked.is_none() {
+                (t.unsent, t.asked) = (false, Some(now));
+                out.push((t.k, t.v));
+            }
+        }
+        self.0.retain(|t| t.asked.is_some() || t.ours(now));
+        out
+    }
+
+    pub fn answered(&mut self, k: K) {
+        if let Some(t) = self.0.iter_mut().find(|t| t.k == k) {
+            t.asked = None;
+        }
+    }
+
+    pub fn clear(&mut self) {
+        self.0.clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const fn ms(n: u64) -> Duration {
+        Duration::from_millis(n)
+    }
+
+    fn param(min: f64, max: f64) -> Param {
+        let v = (min + max) / 2.;
+        Param { index: 0, name: "".into(), v, min, max, text: "".into(), whole: false, enabled: true }
+    }
+
+    fn close(a: f64, b: f64) {
+        assert!((a - b).abs() < 1e-9, "{a} is not {b}");
+    }
+
+    #[test]
+    fn a_step_is_a_part_of_the_range() {
+        let mut t = Turns::default();
+        t.turn(1, &param(0., 100.), 1, false, ms(0));
+        close(t.shown(1, 50., ms(0)), 50.5);
+        t.turn(1, &param(0., 100.), -3, true, ms(0));
+        close(t.shown(1, 50., ms(0)), 50.2);
+        close(t.shown(2, 7., ms(0)), 7.); // another one
+    }
+
+    #[test]
+    fn it_stays_in_the_range() {
+        let mut t = Turns::default();
+        let p = param(-1., 1.);
+        for _ in 0..5 {
+            t.turn(1, &p, 63, false, ms(0));
+        }
+        close(t.shown(1, 0., ms(0)), 1.);
+        t.turn(1, &p, -1, false, ms(0));
+        close(t.shown(1, 0., ms(0)), 0.99); // back at once, not after the way it went too far
+    }
+
+    #[test]
+    fn a_switch_needs_eight_steps_and_is_always_whole() {
+        let mut t = Turns::default();
+        let p = Param { v: 1., whole: true, ..param(0., 3.) };
+        t.turn(1, &p, 7, false, ms(0));
+        close(t.shown(1, 1., ms(0)), 1.);
+        assert_eq!(t.send(ms(0)), []); // nothing new yet
+        t.turn(1, &p, 1, false, ms(0));
+        close(t.shown(1, 1., ms(0)), 2.);
+        assert_eq!(t.send(ms(0)), [(1, 2.)]);
+        t.turn(1, &p, -8, false, ms(0));
+        close(t.shown(1, 1., ms(0)), 1.);
+        t.turn(1, &p, 63, false, ms(0));
+        close(t.shown(1, 1., ms(0)), 3.);
+    }
+
+    #[test]
+    fn one_open_question_and_the_newest_value() {
+        let mut t = Turns::default();
+        let p = param(0., 200.);
+        t.turn(1, &p, 1, false, ms(0));
+        t.turn(1, &p, 1, false, ms(0));
+        assert_eq!(t.send(ms(0)), [(1, 102.)]);
+        t.turn(1, &p, 1, false, ms(1));
+        t.turn(1, &p, 1, false, ms(2));
+        assert_eq!(t.send(ms(2)), []);
+        t.answered(1);
+        assert_eq!(t.send(ms(3)), [(1, 104.)]);
+        t.answered(1);
+        assert_eq!(t.send(ms(4)), []);
+    }
+
+    #[test]
+    fn a_lost_answer_does_not_stop_the_knob() {
+        let mut t = Turns::default();
+        let p = param(0., 200.);
+        t.turn(1, &p, 1, false, ms(0));
+        t.send(ms(0));
+        t.turn(1, &p, 1, false, ms(10));
+        assert_eq!(t.send(ms(999)), []);
+        assert_eq!(t.send(ms(1000)), [(1, 102.)]);
+    }
+
+    #[test]
+    fn live_counts_again_after_the_hand_stopped() {
+        let mut t = Turns::default();
+        t.turn(1, &param(0., 200.), 1, false, ms(100));
+        t.send(ms(100));
+        close(t.shown(1, 7., ms(699)), 101.);
+        close(t.shown(1, 7., ms(700)), 7.);
+        // the next turn starts from Live's value, not from our old one
+        t.turn(1, &Param { v: 7., ..param(0., 200.) }, 1, false, ms(800));
+        close(t.shown(1, 7., ms(800)), 8.);
+        t.turn(1, &param(0., 200.), 1, false, ms(801));
+        close(t.shown(1, 7., ms(5000)), 9.); // not with Live yet
+    }
+
+    #[test]
+    fn what_live_has_locked_does_not_turn() {
+        let mut t = Turns::default();
+        t.turn(1, &Param { enabled: false, ..param(0., 1.) }, 5, false, ms(0));
+        assert_eq!(t.send(ms(0)), []);
+        close(t.shown(1, 0.5, ms(0)), 0.5);
+    }
+
+    #[test]
+    fn clear_forgets_all() {
+        let mut t = Turns::default();
+        t.turn(1, &param(0., 1.), 5, false, ms(0));
+        t.clear();
+        assert_eq!(t.send(ms(0)), []);
+        close(t.shown(1, 0.5, ms(0)), 0.5);
+    }
+}
