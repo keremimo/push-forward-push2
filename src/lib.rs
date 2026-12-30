@@ -2,5 +2,7 @@
 #![forbid(unsafe_code)]
 
 pub mod keys;
+pub mod lights;
 pub mod model;
 pub mod turn;
+pub mod ui;

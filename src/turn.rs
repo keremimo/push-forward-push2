@@ -42,6 +42,23 @@ impl<K> Default for Turns<K> {
 impl<K: Copy + Eq> Turns<K> {
     /// `p`: as Live said last.
     pub fn turn(&mut self, k: K, p: &Param, steps: i8, fine: bool, now: Duration) {
+        if p.whole {
+            self.change(k, p, now, |t| {
+                t.rest += i32::from(steps);
+                let whole = t.rest / STEPS_FOR_ONE;
+                t.rest %= STEPS_FOR_ONE;
+                f64::from(whole)
+            });
+        } else {
+            self.add(k, p, f64::from(steps) * (p.max - p.min) / if fine { FINE_STEPS } else { STEPS }, now);
+        }
+    }
+
+    pub fn add(&mut self, k: K, p: &Param, by: f64, now: Duration) {
+        self.change(k, p, now, |_| by);
+    }
+
+    fn change(&mut self, k: K, p: &Param, now: Duration, by: impl FnOnce(&mut Turn<K>) -> f64) {
         if !p.enabled {
             return;
         }
@@ -53,15 +70,7 @@ impl<K: Copy + Eq> Turns<K> {
         if !t.ours(now) {
             (t.v, t.rest) = (p.v, 0);
         }
-        let by = if p.whole {
-            t.rest += i32::from(steps);
-            let whole = t.rest / STEPS_FOR_ONE;
-            t.rest %= STEPS_FOR_ONE;
-            f64::from(whole)
-        } else {
-            f64::from(steps) * (p.max - p.min) / if fine { FINE_STEPS } else { STEPS }
-        };
-        let v = (t.v + by).clamp(p.min, p.max);
+        let v = (t.v + by(t)).clamp(p.min, p.max);
         t.unsent |= v != t.v;
         t.v = v;
         t.turned = now;
@@ -124,6 +133,15 @@ mod tests {
         t.turn(1, &param(0., 100.), -3, true, ms(0));
         close(t.shown(1, 50., ms(0)), 50.2);
         close(t.shown(2, 7., ms(0)), 7.); // another one
+    }
+
+    #[test]
+    fn add_is_as_far_as_you_say() {
+        let mut t = Turns::default();
+        t.add(1, &param(20., 999.), 1., ms(0));
+        close(t.shown(1, 0., ms(0)), 510.5);
+        t.add(1, &param(20., 999.), 1e9, ms(0));
+        assert_eq!(t.send(ms(0)), [(1, 999.)]);
     }
 
     #[test]

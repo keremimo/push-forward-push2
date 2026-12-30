@@ -1,0 +1,385 @@
+use super::*;
+use crate::lights::{Lights, dim, nearest};
+use push_app::script::ToLive;
+use serde_json::json;
+
+const RED: u32 = 0xFF_4032;
+
+/// 12 tracks, 10 scenes. Clips: track 0 scene 0 plays, track 1 scene 0 stands, track 2 scene 0 is queued, track 3
+/// scene 0 records, track 11 scene 9 stands.
+fn session(tracks: usize, scenes: usize) -> Value {
+    let cell = |s: usize, t: usize| match (t, s) {
+        (0, 0) => json!([RED, "x", 1, 4.0]),
+        (1, 0) => json!([RED, "x", 0, 4.0]),
+        (2, 0) => json!([RED, "x", 2, 4.0]),
+        (3, 0) => json!([RED, "x", 3, 4.0]),
+        (11, 9) => json!([RED, "y", 0, 4.0]),
+        _ => json!(0),
+    };
+    json!({
+        "tracks": vec![json!({}); tracks], "scenes": vec![json!({}); scenes],
+        "grid": (0..scenes).map(|s| (0..tracks).map(|t| cell(s, t)).collect::<Vec<_>>()).collect::<Vec<_>>(),
+        "total_tracks": tracks, "total_scenes": scenes
+    })
+}
+
+fn mixer(v: f64, min: f64) -> Value {
+    json!({"v": v, "min": min, "max": 1.0, "display": "live says"})
+}
+
+fn tracks(n: usize, sends: usize) -> Value {
+    let track = |i: usize| {
+        json!({"ref": i, "name": format!("{}-Track", i + 1), "color": RED, "mute": i == 2, "solo": false,
+               "volume": mixer(0.85, 0.), "pan": mixer(0., -1.), "sends": vec![mixer(0.5, 0.); sends]})
+    };
+    json!({"tracks": (0..n).map(track).collect::<Vec<_>>(),
+           "master": {"name": "Main", "color": 0, "volume": mixer(0.5, 0.), "pan": mixer(0., -1.), "sends": []}})
+}
+
+fn transport() -> Value {
+    json!({"playing": false, "tempo": 120.0, "metronome": true, "session_record": false, "record_mode": true})
+}
+
+struct Bench {
+    ui: Ui,
+    now: Duration,
+    view: Option<View>,
+    lights: Option<Lights>,
+    saved: Vec<Value>,
+}
+
+impl Bench {
+    fn new(saved: &Value) -> Self {
+        Self { ui: Ui::new(saved), now: Duration::from_secs(100), view: None, lights: None, saved: vec![] }
+    }
+
+    /// Plugged in, Live is there, and has said all.
+    fn ready() -> Self {
+        let mut b = Self::new(&Value::Null);
+        b.live(LiveMsg::Up("0.6.3".into()));
+        b.on(Msg::Plugged);
+        b.set(12, 10);
+        b
+    }
+
+    /// What goes to Live, without the numbers.
+    fn on(&mut self, m: Msg) -> Vec<Value> {
+        self.all(m).into_iter().map(|(_, v)| v).collect()
+    }
+
+    /// With the numbers.
+    fn all(&mut self, m: Msg) -> Vec<(u64, Value)> {
+        let mut lines = vec![];
+        for o in self.ui.on(m, self.now) {
+            match o {
+                Out::Live(ToLive::Line(mut v)) => {
+                    let id = v["id"].as_u64().unwrap();
+                    v.as_object_mut().unwrap().remove("id");
+                    lines.push((id, v));
+                }
+                Out::Live(ToLive::HangUp) => lines.push((0, json!("hang up"))),
+                Out::Frame(v) => self.view = Some(v),
+                Out::Lights(l) => self.lights = Some(l),
+                Out::Save(v) => self.saved.push(v),
+            }
+        }
+        lines
+    }
+
+    fn live(&mut self, m: LiveMsg) -> Vec<Value> {
+        self.on(Msg::Live(m))
+    }
+
+    fn topic(&mut self, name: &str, data: Value) -> Vec<Value> {
+        self.live(LiveMsg::Line(json!({"topic": name, "data": data})))
+    }
+
+    fn answer(&mut self, id: u64, data: Value) -> Vec<Value> {
+        self.live(LiveMsg::Line(json!({"id": id, "ok": true, "data": data})))
+    }
+
+    fn set(&mut self, n: usize, scenes: usize) {
+        self.topic("tracks", tracks(n, 2));
+        self.topic("session", session(n, scenes));
+        self.topic("transport", transport());
+    }
+
+    fn press(&mut self, i: Input) -> Vec<Value> {
+        self.on(Msg::Input(i))
+    }
+
+    fn wait(&mut self, ms: u64) -> Vec<Value> {
+        self.now += Duration::from_millis(ms);
+        self.on(Msg::Tick)
+    }
+
+    fn pad(&self, track: usize, row: usize) -> u8 {
+        self.lights.as_ref().unwrap().pads[(7 - row) * 8 + track]
+    }
+
+    fn button(&self, cc: u8) -> u8 {
+        self.lights.as_ref().unwrap().buttons.iter().find(|b| b.0 == cc).unwrap().1
+    }
+
+    /// The place, by which scene and track a scene button and a stopped track name.
+    fn place(&mut self) -> (u64, u64) {
+        let scene = self.press(Input::Scene(0))[0]["scene"].as_u64().unwrap();
+        self.press(Input::Stop(true));
+        let track = self.press(Input::Pad { track: 0, row: 0 })[0]["track"].as_u64().unwrap();
+        self.press(Input::Stop(false));
+        (track, scene)
+    }
+}
+
+const ALL: [&str; 3] = ["session", "tracks", "transport"];
+const PAD: Input = Input::Pad { track: 0, row: 0 };
+
+#[test]
+fn topics_run_only_while_a_push_2_is_there() {
+    let mut b = Bench::new(&Value::Null);
+    assert_eq!(b.live(LiveMsg::Up("0.6.3".into())), [] as [Value; 0]);
+    assert_eq!(b.on(Msg::Plugged), [json!({"cmd": "subscribe", "topics": ALL})]);
+    assert_eq!(b.on(Msg::Tick), [] as [Value; 0]);
+    assert_eq!(b.on(Msg::Unplugged), [json!({"cmd": "unsubscribe", "topics": ALL})]);
+}
+
+#[test]
+fn a_pad_starts_its_clip() {
+    let mut b = Bench::ready();
+    assert_eq!(b.press(PAD), [json!({"ns": "session", "cmd": "fire_clip", "track": 0, "scene": 0})]);
+    assert_eq!(b.press(Input::Pad { track: 5, row: 5 }), [] as [Value; 0]); // empty
+    b.press(Input::Shift(true));
+    b.press(Input::Arrow(Dir::Right));
+    b.press(Input::Arrow(Dir::Down));
+    b.press(Input::Shift(false));
+    assert_eq!(b.press(Input::Pad { track: 7, row: 7 }), [json!({"ns": "session", "cmd": "fire_clip", "track": 11, "scene": 9})]);
+}
+
+#[test]
+fn scenes_and_stop() {
+    let mut b = Bench::ready();
+    assert_eq!(b.press(Input::Scene(7)), [json!({"ns": "session", "cmd": "fire_scene", "scene": 7})]);
+    assert_eq!(b.press(Input::Stop(true)), [] as [Value; 0]);
+    assert_eq!(b.press(Input::Pad { track: 5, row: 5 }), [json!({"ns": "track", "cmd": "stop", "track": 5})]);
+    b.press(Input::Stop(false));
+    b.press(Input::Shift(true));
+    assert_eq!(b.press(Input::Stop(true)), [json!({"ns": "session", "cmd": "stop_all"})]);
+    b.press(Input::Stop(false));
+    b.set(2, 1);
+    assert_eq!(b.press(Input::Scene(1)), [] as [Value; 0]); // there is none
+    b.press(Input::Shift(false));
+    b.press(Input::Stop(true));
+    assert_eq!(b.press(Input::Pad { track: 2, row: 0 }), [] as [Value; 0]);
+}
+
+#[test]
+fn arrows_move_the_place_and_stop_at_the_end() {
+    let mut b = Bench::ready();
+    b.press(Input::Arrow(Dir::Right));
+    b.press(Input::Arrow(Dir::Down));
+    assert_eq!(b.place(), (1, 1));
+    b.press(Input::Shift(true));
+    b.press(Input::Arrow(Dir::Right));
+    b.press(Input::Arrow(Dir::Down));
+    b.press(Input::Shift(false));
+    assert_eq!(b.place(), (4, 2));
+    b.press(Input::Arrow(Dir::Right));
+    assert_eq!(b.place(), (4, 2));
+    b.press(Input::Shift(true));
+    b.press(Input::Arrow(Dir::Left));
+    b.press(Input::Arrow(Dir::Up));
+    b.press(Input::Shift(false));
+    b.press(Input::Arrow(Dir::Left));
+    assert_eq!(b.place(), (0, 0));
+}
+
+#[test]
+fn the_transport() {
+    let mut b = Bench::ready();
+    let t = |cmd: &str| json!({"ns": "transport", "cmd": cmd});
+    assert_eq!(b.press(Input::Play), [t("play_toggle")]);
+    assert_eq!(b.press(Input::Record), [json!({"ns": "transport", "cmd": "set", "session_record": true})]);
+    assert_eq!(b.press(Input::Undo), [t("undo")]);
+    assert_eq!(b.press(Input::Metronome), [json!({"ns": "transport", "cmd": "set", "metronome": false})]);
+    assert_eq!(b.press(Input::Tap), [t("tap_tempo")]);
+    b.press(Input::Shift(true));
+    assert_eq!(b.press(Input::Record), [json!({"ns": "transport", "cmd": "set", "record_mode": false})]);
+    assert_eq!(b.press(Input::Undo), [t("redo")]);
+}
+
+#[test]
+fn tempo_and_master() {
+    let mut b = Bench::ready();
+    let tempo = |v: f64| json!({"ns": "transport", "cmd": "set_tempo", "v": v});
+    let sent = b.all(Msg::Input(Input::Tempo(2)));
+    assert_eq!(sent[0].1, tempo(122.));
+    assert_eq!(b.view.as_ref().unwrap().tempo, 122.);
+    b.answer(sent[0].0, Value::Null);
+    b.press(Input::Shift(true));
+    assert_eq!(b.press(Input::Tempo(-5)), [tempo(121.5)]);
+    b.press(Input::Shift(false));
+    b.wait(1000);
+    b.topic("transport", json!({"tempo": 998.0}));
+    b.wait(600);
+    assert_eq!(b.press(Input::Tempo(60)), [tempo(999.)]);
+    assert_eq!(b.press(Input::Master(2)), [json!({"ns": "track", "cmd": "set", "track": "master", "volume": 0.51})]);
+}
+
+#[test]
+fn what_clips_do_shows_on_the_pads() {
+    let mut b = Bench::ready();
+    let (red, dark) = (nearest(RED), dim(nearest(RED)));
+    let mut seen = vec![];
+    for _ in 0..8 {
+        seen.push([b.pad(0, 0), b.pad(1, 0), b.pad(2, 0), b.pad(3, 0), b.pad(4, 0)]);
+        b.wait(125);
+    }
+    let playing: Vec<_> = seen.iter().map(|s| s[0]).collect();
+    assert_eq!(playing, [red, red, red, red, dark, dark, dark, dark]);
+    assert!(seen.iter().all(|s| s[1] == red && s[3] == 127 && s[4] == 0));
+    assert_eq!(seen.iter().map(|s| s[2]).collect::<Vec<_>>(), [red, 0, red, 0, red, 0, red, 0]);
+}
+
+#[test]
+fn a_pad_that_was_pressed_blinks_until_live_says_more() {
+    let mut b = Bench::ready();
+    let queued = Input::Pad { track: 1, row: 0 };
+    b.press(queued);
+    b.wait(125);
+    assert_eq!(b.pad(1, 0), 0);
+    b.topic("session", session(12, 10));
+    assert_ne!(b.pad(1, 0), 0);
+    // Live says nothing if nothing changed
+    b.press(queued);
+    assert_eq!(b.pad(1, 0), 0);
+    b.wait(1000);
+    assert_ne!(b.pad(1, 0), 0);
+}
+
+#[test]
+fn buttons_show_what_is_on() {
+    let mut b = Bench::ready();
+    let (metronome, play, record, up, right) = (9, 85, 86, 46, 45);
+    assert!(b.button(metronome) > b.button(3));
+    assert_ne!(b.button(play), nearest(0x00_FF00));
+    assert_eq!(b.button(record), 127); // arrangement record
+    assert_eq!(b.button(up), 0); // no way
+    assert_ne!(b.button(right), 0);
+    b.topic("transport", json!({"playing": true}));
+    assert_eq!(b.button(play), nearest(0x00_FF00));
+    assert_ne!(b.button(record), 127);
+    assert_ne!(b.button(43), 0);
+    b.set(2, 1);
+    assert_eq!((b.button(42), b.button(right)), (0, 0)); // no second scene
+}
+
+#[test]
+fn nothing_is_held_after_a_new_plug() {
+    let mut b = Bench::ready();
+    for held in [Input::Shift(true), Input::Stop(true), Input::Mute(true), Input::Solo(true)] {
+        b.press(held);
+    }
+    b.on(Msg::Unplugged);
+    assert_eq!(b.press(PAD), [] as [Value; 0]);
+    (b.view, b.lights) = (None, None);
+    b.on(Msg::Plugged);
+    assert!(b.view.is_some() && b.lights.is_some()); // it was dark
+    b.set(12, 10);
+    assert_eq!(b.press(PAD)[0]["cmd"], "fire_clip"); // not a stop
+    b.press(Input::Arrow(Dir::Right));
+    assert_eq!(b.place(), (1, 0));
+}
+
+#[test]
+fn a_smaller_set_moves_the_place_back() {
+    let mut b = Bench::ready();
+    b.press(Input::Shift(true));
+    b.press(Input::Arrow(Dir::Right));
+    b.press(Input::Arrow(Dir::Down));
+    b.press(Input::Shift(false));
+    b.set(2, 1);
+    assert_eq!(b.place(), (0, 0));
+    b.topic("session", session(0, 0));
+    b.press(PAD);
+    b.press(Input::Arrow(Dir::Right));
+    b.set(12, 10);
+    assert_eq!(b.place(), (0, 0));
+}
+
+#[test]
+fn live_goes_and_comes_back() {
+    let mut b = Bench::ready();
+    b.live(LiveMsg::Lost);
+    assert_eq!(b.view.as_ref().unwrap().body, Body::Say("LIVE IS NOT THERE"));
+    assert_eq!(b.lights.as_ref().unwrap().pads, [0; 64]);
+    assert!(b.lights.as_ref().unwrap().buttons.iter().all(|l| l.1 == 0));
+    for i in [PAD, Input::Play, Input::Tempo(1), Input::Master(1), Input::Knob { n: 0, steps: 1 }, Input::Lower(0)] {
+        assert_eq!(b.press(i), [] as [Value; 0]);
+    }
+    b.live(LiveMsg::Up("0.5.0".into()));
+    assert_eq!(b.view.as_ref().unwrap().body, Body::Say("UPDATE PUSHFORWARD, THEN RESTART LIVE"));
+    assert_eq!(b.press(PAD), [] as [Value; 0]);
+    assert_eq!(b.live(LiveMsg::Up("0.6.3".into())), [json!({"cmd": "subscribe", "topics": ALL})]);
+    b.set(12, 10);
+    assert_eq!(b.press(PAD).len(), 1);
+}
+
+#[test]
+fn a_live_that_hangs_counts_as_gone() {
+    let mut b = Bench::ready();
+    let mut lines = vec![];
+    for _ in 0..100 {
+        lines.extend(b.wait(100));
+    }
+    assert_eq!(lines, [json!({"cmd": "hello"}), json!("hang up")]);
+    assert_eq!(b.view.as_ref().unwrap().body, Body::Say("LIVE IS NOT THERE"));
+}
+
+#[test]
+fn only_changes_go_out() {
+    let mut b = Bench::ready();
+    b.topic("session", json!({})); // no clip that blinks
+    b.on(Msg::Tick);
+    (b.view, b.lights) = (None, None);
+    b.on(Msg::Tick);
+    assert!(b.view.is_none() && b.lights.is_none());
+}
+
+#[test]
+fn the_place_is_kept() {
+    let mut b = Bench::ready();
+    assert_eq!(b.saved, [] as [Value; 0]);
+    b.press(Input::Arrow(Dir::Right));
+    b.press(Input::Arrow(Dir::Down));
+    b.press(Input::Device);
+    assert_eq!(b.saved.len(), 3);
+    let last = b.saved.pop().unwrap();
+    assert_eq!(last, json!({"page": "device", "track": 1, "scene": 1, "knobs": 0}));
+    let mut b = Bench::new(&last);
+    b.live(LiveMsg::Up("0.6.3".into()));
+    b.on(Msg::Plugged);
+    b.set(12, 10);
+    assert_eq!(b.place(), (1, 1));
+    assert_eq!(b.saved, [] as [Value; 0]);
+}
+
+#[test]
+fn odd_settings_give_the_start_values() {
+    let odd = [json!(3), json!({"page": 1, "track": -1, "scene": "x", "knobs": 1.5}), json!([])];
+    for v in odd {
+        let mut b = Bench::new(&v);
+        b.live(LiveMsg::Up("0.6.3".into()));
+        b.on(Msg::Plugged);
+        b.set(12, 10);
+        assert_eq!(b.place(), (0, 0), "{v}");
+        assert_eq!(b.saved, [] as [Value; 0], "{v}");
+    }
+    // far outside: no panic before the Set is there
+    let mut b = Bench::new(&json!({"track": u64::MAX, "scene": u64::MAX, "knobs": u64::MAX}));
+    b.live(LiveMsg::Up("0.6.3".into()));
+    b.on(Msg::Plugged);
+    b.topic("tracks", tracks(12, 2));
+    b.press(PAD);
+    b.set(12, 10);
+    assert_eq!(b.place(), (4, 2));
+}
