@@ -46,13 +46,26 @@ pub(super) fn turn(device: usize, i: usize, v: f64) -> Value {
 }
 
 impl Bench {
-    /// The Device page, with the first device of track 0 selected on the Push 3.
+    /// The Device page, with the first device of track 0: this track was selected on the Push 3 at the start.
     pub(super) fn following() -> Self {
         let mut b = Self::ready();
         b.topic("tracks", selected(0));
         assert_eq!(b.press(Button::Device), [json!({"cmd": "subscribe", "topics": ["own.device"]})]);
-        assert_eq!((&b.own["track"], &b.own["device_id"]), (&json!("selected"), &json!("selected")));
+        assert_eq!((&b.own["track"], &b.own["device_id"]), (&json!("id:100"), &Value::Null));
         b.topic("own.track", own_track(0, &DEVICES));
+        assert_eq!(b.own["device_id"], number(0, 0));
+        b.topic("own.device", device(0, 0, "Serum 2", 20));
+        b
+    }
+
+    /// The device is the one that is selected on the Push 3: the first one.
+    pub(super) fn free() -> Self {
+        let mut b = Self::following();
+        b.press(Button::Shift);
+        b.press(Button::Device);
+        b.release(Button::Device);
+        b.release(Button::Shift);
+        assert_eq!((&b.own["track"], &b.own["device_id"]), (&json!("id:100"), &json!("selected")));
         b.topic("own.device", device(0, 0, "Serum 2", 20));
         b
     }
@@ -67,14 +80,14 @@ impl Bench {
 }
 
 #[test]
-fn the_device_page_follows_the_push_3() {
-    let mut b = Bench::following();
+fn freed_the_device_page_follows_the_push_3() {
+    let mut b = Bench::free();
     let p = page(&b);
     assert_eq!((names(p), p.picked, p.locked), (DEVICES.join(","), Some(0), false));
     assert_eq!((p.bank, p.banks), (0, 3)); // 19 without "Device On"
     assert_eq!(knobs(&b), "P1 P2 P3 P4 P5 P6 P7 P8");
     assert_eq!(b.press(Input::Turn(Enc::N(2), 2)), [turn(2000, 3, 0.51)]);
-    b.topic("own.device", device(4, 1, "Drums", 3));
+    b.topic("own.device", device(0, 1, "Drums", 3));
     assert_eq!((knobs(&b).as_str(), page(&b).banks), ("P1 P2", 1));
     // away from the page: no topic
     assert_eq!(b.press(Button::Mix), [json!({"cmd": "unsubscribe", "topics": ["own.device"]})]);
@@ -85,12 +98,10 @@ fn the_names_of_the_devices_come_with_the_track() {
     let mut b = Bench::following();
     b.topic("own.track", own_track(0, &["Other"]));
     assert_eq!(names(page(&b)), "Other");
-    b.topic("own.track", own_track(3, &["Drums"]));
-    assert_eq!(names(page(&b)), "Drums");
     // picked here: not those of the track before, also when Live says them late
     b.press(Button::Lower(1));
     assert!(page(&b).row.is_empty());
-    b.topic("own.track", own_track(3, &["Drums"]));
+    b.topic("own.track", own_track(0, &["Drums"]));
     assert!(page(&b).row.is_empty());
     b.topic("own.track", own_track(1, &["Bass"]));
     assert_eq!(names(page(&b)), "Bass");
@@ -108,6 +119,7 @@ fn banks_have_eight_and_end() {
     assert_eq!((page(&b).bank, knobs(&b).as_str()), (2, "P17 P18 P19"));
     assert_eq!(b.press(Input::Turn(Enc::N(3), 1)), [] as [Value; 0]);
     assert_eq!(b.press(Input::Turn(Enc::N(0), 2)), [turn(2000, 17, 0.51)]);
+    b.press(Button::Upper(2));
     b.topic("own.device", device(0, 2, "Reverb", 20)); // another device: from its start
     assert_eq!(page(&b).bank, 0);
 }
@@ -161,7 +173,7 @@ fn shift_and_device_follow_again() {
     b.topic("own.device", device(0, 1, "EQ Eight", 5));
     b.press(Button::Shift);
     b.press(Button::Device);
-    assert_eq!((&b.own["track"], &b.own["device_id"]), (&json!("selected"), &json!("selected")));
+    assert_eq!((&b.own["track"], &b.own["device_id"]), (&json!("id:100"), &json!("selected")));
     assert!(page(&b).knobs.is_empty() && !page(&b).locked);
     b.topic("own.track", own_track(0, &DEVICES));
     b.topic("own.device", device(0, 0, "Serum 2", 20));
@@ -170,7 +182,7 @@ fn shift_and_device_follow_again() {
 
 #[test]
 fn no_device() {
-    let mut b = Bench::following();
+    let mut b = Bench::free();
     assert!(page(&b).none.is_none());
     b.topic("own.device", Value::Null);
     assert_eq!(page(&b).none, Some("NO DEVICE"));
@@ -181,7 +193,7 @@ fn no_device() {
 /// The first version could not show them.
 #[test]
 fn devices_in_racks_and_on_returns_are_there() {
-    let mut b = Bench::following();
+    let mut b = Bench::free();
     let mut inner = device(0, 7, "Simpler", 5);
     inner["path"] = json!([{"id": number(0, 2), "name": "Reverb"}, {"id": 9, "name": "Chain 1"}]);
     inner["parent"] = json!({"device_id": number(0, 2), "chain_id": 9});
@@ -203,7 +215,7 @@ fn a_locked_device_that_is_gone_is_let_go() {
         let id = b.press_all(Input::Turn(Enc::N(0), 2))[0].0;
         b.press(Input::Turn(Enc::N(0), 2)); // waits
         act(&mut b, id);
-        assert!(!page(&b).locked, "{what}");
+        assert_ne!(b.own["device_id"], 2001, "{what}");
         assert!(page(&b).knobs.is_empty(), "{what}");
         assert!(Bench::asked(&b.wait_all(1000), "set_param").is_empty(), "{what}");
     };
@@ -242,7 +254,7 @@ fn the_answer_of_a_turned_knob_has_the_new_words() {
 }
 
 #[test]
-fn a_lock_outlives_a_loose_cable_but_not_live() {
+fn a_lock_outlives_a_loose_cable_and_a_line_that_ends() {
     let mut b = Bench::locked();
     b.on(Msg::Unplugged);
     b.on(Msg::Plugged);
@@ -252,8 +264,8 @@ fn a_lock_outlives_a_loose_cable_but_not_live() {
     b.live(LiveMsg::Lost);
     b.live(LiveMsg::Up("0.7.0".into()));
     b.set(12, 10);
-    assert!(!page(&b).locked);
-    assert_eq!(b.own["device_id"], "selected");
+    assert!(page(&b).locked && page(&b).knobs.is_empty());
+    assert_eq!(b.own["device_id"], 2001);
 }
 
 /// Much can happen to a device while the Mix page is there.

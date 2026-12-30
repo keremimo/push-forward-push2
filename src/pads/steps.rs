@@ -80,7 +80,7 @@ pub fn press(ctx: &mut Ctx, (col, row): (u8, u8), cell: Option<Cell>, velocity: 
         () if OTHERS.iter().any(|b| ctx.held.with(*b)) => return ctx.say("WITH A STEP: DELETE, MUTE OR SELECT"),
         () => Act::Set,
     };
-    if ctx.set.clip == crate::ctx::Told::Nothing {
+    if ctx.set.clip == crate::ctx::Told::Nothing && ctx.clip_id().is_none() {
         if act != Act::Set {
             return ctx.say("NO CLIP");
         }
@@ -93,6 +93,12 @@ pub fn press(ctx: &mut Ctx, (col, row): (u8, u8), cell: Option<Cell>, velocity: 
 
 /// Does what waited, as soon as it can.
 pub fn look(ctx: &mut Ctx) {
+    // another clip is ours by now: they mean nothing there
+    let (clip, before) = (ctx.clip_id(), ctx.steps.down.len());
+    ctx.steps.down.retain(|d| Some(d.clip) == clip);
+    if ctx.steps.down.len() < before {
+        turn_ends(ctx);
+    }
     while let Some(p) = ctx.next_press() {
         ctx.steps.making = false; // the clip is there
         act(ctx, p);
@@ -132,7 +138,7 @@ fn act(ctx: &mut Ctx, p: Press) {
         };
         ctx.add_notes(clip, p.cell.pitches.iter().map(new).collect());
     }
-    let down = Down { col: p.col, row: p.row, cell: p.cell, since: p.since, stays: empty || p.act == Act::Look };
+    let down = Down { col: p.col, row: p.row, clip, cell: p.cell, since: p.since, stays: empty || p.act == Act::Look };
     match p.up {
         Some(short) => gone(ctx, &down, short),
         None => ctx.steps.down.push(down),
@@ -174,8 +180,8 @@ pub fn release(ctx: &mut Ctx, col: u8, row: u8) {
 
 fn gone(ctx: &mut Ctx, d: &Down, short: bool) {
     let ids = numbers(&in_cell(ctx, &d.cell));
-    if let (true, false, false, Some(clip)) = (short, d.stays, ids.is_empty(), ctx.clip_id()) {
-        ctx.remove_notes(clip, ids);
+    if short && !d.stays && !ids.is_empty() && ctx.clip_id() == Some(d.clip) {
+        ctx.remove_notes(d.clip, ids);
     }
 }
 
@@ -185,9 +191,13 @@ fn turn_ends(ctx: &mut Ctx) {
     }
 }
 
-/// Those that are down still: a pad can be let go without a word, for example in User mode.
+/// Those that are down still: a pad can be let go without a word, for example in User mode. And only of the own clip.
 pub fn held(ctx: &Ctx) -> impl Iterator<Item = &Down> {
-    ctx.steps.down.iter().filter(|d| ctx.held.pads().iter().any(|p| (p.col, p.row) == (d.col, d.row)))
+    let clip = ctx.clip_id();
+    ctx.steps
+        .down
+        .iter()
+        .filter(move |d| Some(d.clip) == clip && ctx.held.pads().iter().any(|p| (p.col, p.row) == (d.col, d.row)))
 }
 
 /// The screen shows the held steps and not the page.

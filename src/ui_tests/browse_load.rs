@@ -275,7 +275,7 @@ fn an_audio_track_takes_no_instruments_and_the_screen_says_why() {
     s.press(LOAD);
     assert_eq!(s.sent(), [load_on("s0.wav", json!({}))]);
     s.done("load_on", Ok(json!({"device_id": null, "track_id": TRACK})));
-    assert_eq!((s.said(), &s.b.own["device_id"]), (Some("LOADED S0.WAV"), &json!("selected")));
+    assert_eq!((s.said(), &s.b.own["device_id"]), (Some("LOADED S0.WAV"), &json!(8)));
 
     for (kind, why) in
         [("return", "NO CLIPS ON A RETURN TRACK"), ("master", "NO CLIPS ON THE MASTER"), ("group", "NO CLIPS ON A GROUP")]
@@ -367,6 +367,7 @@ fn a_lost_live_ends_the_loading() {
     s.b.live(LiveMsg::Lost);
     s.open.clear();
     s.b.live(LiveMsg::Up("0.7.0".into()));
+    s.b.set(12, 10);
     s.b.topic("own.track", own("midi", &[(7, "Operator", 1)]));
     s.device(7, "Operator");
     s.run(500);

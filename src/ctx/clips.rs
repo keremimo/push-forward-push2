@@ -72,7 +72,7 @@ struct Made {
 #[derive(Default)]
 pub(crate) struct Clips {
     /// We record into the picked slot, and this clip played on the track before.
-    before: Option<Option<u64>>,
+    pub(super) before: Option<Option<u64>>,
     made: Option<Made>,
     /// Automate is held, and Delete with it is not for the whole clip.
     pub not_all: bool,

@@ -87,12 +87,12 @@ fn master_and_back() {
 }
 
 #[test]
-fn from_the_master_back_to_the_push_3_if_it_was_followed() {
+fn from_the_master_back_to_the_track_of_the_start() {
     let mut b = bench(json!(1));
     tap(&mut b, Button::Master);
     assert_eq!(b.own["track"], "id:99");
     tap(&mut b, Button::Master);
-    assert_eq!((b.own["track"].clone(), b.own["device_id"].clone()), (json!("selected"), json!("selected")));
+    assert_eq!((b.own["track"].clone(), b.own["device_id"].clone()), (json!("id:101"), Value::Null));
     // the Push 3 has it itself: there is none before
     let mut b = bench(json!("master"));
     tap(&mut b, Button::Master);

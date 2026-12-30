@@ -1,6 +1,7 @@
 //! `Ui` with a made-up Live. Each track, scene, clip, device and parameter of it has a number, as in the real one.
 
 mod across;
+mod again;
 mod alone;
 mod browse;
 mod browse_load;
@@ -8,6 +9,7 @@ mod clip_page;
 mod clips;
 mod convert;
 mod device;
+mod drum_pads;
 mod drums;
 mod edit;
 mod hang;
@@ -15,12 +17,15 @@ mod key_steps;
 mod keys;
 mod mix;
 mod mixer;
+mod modes;
 mod notes;
+mod ours;
 mod own;
 mod passing;
 mod power;
 mod probe;
 mod racks;
+mod records;
 mod repeat;
 mod session;
 mod setup;

@@ -6,6 +6,7 @@ use super::{Pads, bars, rack, steps};
 use crate::ctx::{Cell, Ctx, EIGHT, News};
 use crate::keys::{Button, Dir, Input};
 use crate::lights::{self, BLUE, GREEN, Lamps, WHITE, YELLOW};
+use crate::model::Notes;
 use crate::player::Score;
 use crate::ways::Table;
 use serde_json::json;
@@ -97,6 +98,12 @@ impl Drums {
         } else if ctx.held.with(Button::Delete) {
             // what the clip plays: from its start or its loop, whatever comes first
             let part = |c: &crate::model::OwnClip| (c.start.min(c.loop_start), c.end.max(c.loop_end));
+            let (all, notes) = (ctx.set.clip.get().map(part), ctx.set.notes.get());
+            let known =
+                |n: &&Notes| !n.more && all.is_some_and(|a| n.from <= a.0 && n.to >= a.1) && ctx.clip_id() == Some(n.clip);
+            if notes.filter(known).is_some_and(|n| n.notes.iter().all(|n| n.pitch != note)) {
+                return ctx.say(&format!("NO NOTES THERE: {}", rack::name(ctx, note)));
+            }
             in_clip(ctx, note, "NOTES DELETED", "remove_notes", |c| {
                 let (from, to) = part(c);
                 json!({"from_pitch": note, "pitch_span": 1, "from_time": from, "time_span": to - from})
@@ -159,8 +166,9 @@ fn in_clip(ctx: &mut Ctx, note: u8, words: &str, cmd: &str, more: impl FnOnce(&c
     };
     let mut more = more(clip);
     more["clip_id"] = clip.id.into();
-    ctx.say(&format!("{words}: {}", rack::name(ctx, note)));
-    ctx.ask("clip", cmd, more);
+    let words = format!("{words}: {}", rack::name(ctx, note));
+    let id = ctx.ask("clip", cmd, more);
+    rack::say_later(ctx, id, words);
 }
 
 impl Pads for Drums {

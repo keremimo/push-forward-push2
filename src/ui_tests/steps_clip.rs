@@ -215,3 +215,38 @@ fn another_layout_ends_what_was_held() {
         assert!(s.open.is_empty(), "{b:?}");
     }
 }
+
+/// A scene started while a step was held.
+#[test]
+fn a_held_step_does_nothing_in_the_next_clip() {
+    let next = |s: &mut Seq| {
+        s.track(json!({"drum_rack": 77, "clip_id": 1002}));
+        let mut c = clip(4.);
+        c["id"] = 1002.into();
+        s.topic("own.clip", c);
+        let notes = [[json!(9), json!(36), json!(0.0), json!(0.25), json!(100.0), json!(false), json!(1.0)]];
+        s.b.topic("own.notes", json!({"clip_id": 1002, "from": -4.0, "to": 8.0, "notes": notes}));
+    };
+    // a short press removes nothing there
+    let mut s = Seq::drums(vec![note(1, 36, 0.)], 4.);
+    s.press(pad(0, 0));
+    next(&mut s);
+    assert_eq!(s.up(0, 0), NONE);
+    // a knob is one of the page again, and a later step is a new one
+    let mut s = Seq::drums(vec![note(1, 36, 0.)], 4.);
+    s.press(pad(0, 0));
+    s.wait(300);
+    s.press(knob(0, 2));
+    assert!(overlay(&s));
+    s.serve();
+    s.others.clear();
+    next(&mut s);
+    assert_eq!((s.press(knob(0, -20)), overlay(&s)), (vec![], false));
+    assert_eq!(s.others.iter().filter(|v| v["cmd"] == "end").count(), 1); // the turn is over
+    assert_eq!(s.press(pad(2, 0))[0]["add"][0]["length"], 0.25);
+    // and it stays forgotten when the first clip is back
+    s.track(json!({"drum_rack": 77, "clip_id": CLIP}));
+    s.topic("own.clip", clip(4.));
+    s.tell();
+    assert_eq!(s.up(0, 0), NONE);
+}

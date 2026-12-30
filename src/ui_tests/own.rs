@@ -19,7 +19,7 @@ fn none_before_the_answer_is_about_the_one_before() {
     assert_eq!(b.own["track"], "id:105");
     b.answer(id, Value::Null);
     b.topic("own.track", Value::Null); // now it is about ours
-    assert_eq!((&b.own["track"], &b.own["device_id"]), (&json!("selected"), &json!("selected")));
+    assert_eq!((&b.own["track"], &b.own["device_id"]), (&json!("id:106"), &Value::Null));
 
     let mut b = Bench::ready();
     b.press(Button::Device);
@@ -28,7 +28,7 @@ fn none_before_the_answer_is_about_the_one_before() {
     assert_eq!(b.own["device_id"], 7);
     b.answer(id, Value::Null);
     b.topic("own.device", Value::Null);
-    assert_eq!(b.own["device_id"], "selected");
+    assert_eq!(b.own["device_id"], Value::Null);
 
     let mut b = Bench::ready();
     let id = pick(&mut b, "own.clip", |c| c.pick_clip(Some(1000)));

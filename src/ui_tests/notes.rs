@@ -134,16 +134,16 @@ fn without_live_it_is_silent() {
     let mut b = Bench::keys();
     b.live(LiveMsg::Lost);
     assert_eq!(sounds(&b), None);
-    // and it comes back by itself, on the track that is selected then
+    // and it comes back by itself, on the own track
     b.live(LiveMsg::Up("0.7.0".into()));
     let sent = b.all(Msg::Live(LiveMsg::Line(json!({"topic": "tracks", "data": selected(4)}))));
-    b.answer(Bench::asked(&sent, "take")[0], json!({"track": 4, "id": 104}));
-    assert_eq!(sounds(&b), Some((104, None))); // we do not know what is on it
-    b.topic("own.track", own_track(4, json!({})));
-    assert_eq!(sounds(&b), Some((104, Some(36))));
+    b.answer(Bench::asked(&sent, "take")[0], json!({"track": 2, "id": 102}));
+    assert_eq!(sounds(&b), Some((102, None))); // we do not know what is on it
+    b.topic("own.track", own_track(2, json!({})));
+    assert_eq!(sounds(&b), Some((102, Some(36))));
     b.topic("tracks", selected(5)); // and stays on it
     assert_eq!(b.wait(10), [] as [Value; 0]);
-    assert_eq!(sounds(&b), Some((104, Some(36))));
+    assert_eq!(sounds(&b), Some((102, Some(36))));
 }
 
 #[test]

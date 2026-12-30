@@ -157,21 +157,11 @@ pub fn table(ctx: &Ctx, notes: [Option<u8>; PADS]) -> Table {
     }
 }
 
-/// The track is ours: it must not change under the hands when the Push 3 goes to another one.
-fn stay(ctx: &mut Ctx) {
-    if let Some(id) = ctx.track_id() {
-        ctx.keep_track(id);
-    }
-}
-
 pub fn open(ctx: &mut Ctx) {
-    stay(ctx);
     rack::open(ctx);
 }
 
-/// After a start or a new Live, and when all follows the Push 3 again.
 pub fn news(ctx: &mut Ctx, n: &News) -> bool {
-    stay(ctx);
     rack::news(ctx, n)
 }
 
@@ -296,6 +286,10 @@ pub fn lamps(ctx: &Ctx, l: &mut Lamps) {
     if ctx.playing.repeat.is_on() {
         (0..8).for_each(|n| l.on(Button::Scene(n), usize::from(n) == ctx.playing.grid, WHITE));
     }
+    arrow_lamps(ctx, l);
+}
+
+pub fn arrow_lamps(ctx: &Ctx, l: &mut Lamps) {
     let (track, tracks) = (own_place(ctx), ctx.set.tracks.tracks.len());
     let (slot, scenes) = (ctx.own_scene(), ctx.set.window.total_scenes);
     let next = |at: Option<usize>, all: usize| at.map_or(all > 0, |n| n + 1 < all);

@@ -60,6 +60,7 @@ pub struct Press {
 pub struct Down {
     pub col: u8,
     pub row: u8,
+    pub clip: u64,
     pub cell: Cell,
     pub since: Duration,
     /// A short press does not remove its notes: they are new, or were edited.

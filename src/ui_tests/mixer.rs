@@ -178,7 +178,7 @@ fn shift_folds_a_group() {
     b.press(Button::Shift);
     let sent = b.press_all(Button::Lower(3));
     assert_eq!(sent[0].1, set_track(3, json!({"fold": true})));
-    assert_eq!((mix(&b).tracks[3].text.as_str(), b.own["track"].clone()), ("+ 4-Track", json!("selected")));
+    assert_eq!((mix(&b).tracks[3].text.as_str(), b.own["track"].clone()), ("+ 4-Track", json!("id:101")));
     b.live(error(sent[0].0, "bad_arg"));
     assert_eq!(mix(&b).tracks[3].text, "- 4-Track");
     b.press(Button::Lower(4)); // no group: it is picked
@@ -191,5 +191,5 @@ fn tracks_are_not_deleted_here() {
     b.topic("own.track", own_track(1, &[]));
     b.press(Button::Delete);
     assert_eq!((b.press(Button::Lower(3)), said(&b)), (vec![], "DELETE TRACKS ON THE PUSH 3"));
-    assert_eq!(b.own["track"], "selected");
+    assert_eq!(b.own["track"], "id:101");
 }

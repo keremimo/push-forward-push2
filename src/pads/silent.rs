@@ -38,7 +38,7 @@ impl Pads for Silent {
     }
 
     fn tick(&mut self, ctx: &mut Ctx) {
-        if self.said != ctx.track_id() {
+        if self.said != ctx.track_id() && !ctx.says_track_gone() {
             self.say(ctx);
         }
     }
@@ -51,11 +51,16 @@ impl Pads for Silent {
                 }
                 true
             }
+            Input::Press(Button::Accent | Button::Repeat | Button::Layout | Button::Octave(_)) => {
+                self.say(ctx);
+                true
+            }
+            Input::Press(Button::Scene(_)) => false, // Repeat can be on for other tracks
             _ => play::input(ctx, i),
         }
     }
 
     fn lamps(&self, ctx: &Ctx, l: &mut Lamps) {
-        play::lamps(ctx, l);
+        play::arrow_lamps(ctx, l);
     }
 }

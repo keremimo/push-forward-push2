@@ -26,10 +26,12 @@ impl Ctx {
             _ => {
                 let id = self.clip_id()?;
                 let has = |row: &Vec<Slot>| row.iter().any(|s| s.clip().is_some_and(|c| c.id == id));
-                w.grid.iter().position(has).map(|n| w.scene + n)
+                let told = self.set.clip.get().filter(|c| c.id == id).and_then(|c| c.scene);
+                told.or_else(|| w.grid.iter().position(has).map(|n| w.scene + n))
             }
         };
-        went.or_else(seen).or_else(|| self.track()?.playing_slot)
+        // of a picked one nobody knows it then
+        went.or_else(seen).or_else(|| self.track().filter(|_| !self.clip_picked())?.playing_slot)
     }
 
     /// Picks the slot of the own track there, without starting it. The place goes along, so that it can be seen.
@@ -37,7 +39,6 @@ impl Ctx {
         let total = self.set.window.total_scenes;
         if let (Some(track), true) = (self.track_id(), total > 0) {
             let scene = scene.min(total - 1);
-            self.keep_track(track); // the slot belongs to it
             self.steps.give_up();
             self.show_own_track();
             self.show(None, Some(scene));

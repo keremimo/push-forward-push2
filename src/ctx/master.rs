@@ -17,13 +17,12 @@ impl Ctx {
             return;
         }
         match self.own.before.take() {
-            Some((Pick::Id(track), device)) => {
+            Some((Pick::Id(track), device)) if self.find_track(track).is_some() => {
                 self.keep_track(track);
                 self.aim(device);
             }
-            Some(_) => self.follow(),
-            // the Push 3 has it, or it was picked in another way
-            None => {
+            // it is gone, or there was none
+            _ => {
                 if let Some(first) = self.set.tracks.tracks.get(self.place.0).map(|t| t.id) {
                     self.pick_track(first);
                 }

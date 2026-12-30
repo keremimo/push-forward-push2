@@ -144,6 +144,7 @@ fn with_automate_it_is_always_the_automation() {
     assert_eq!((b.press(Input::Touch(Enc::N(1), true)), said(&b)), (vec![], "PICK ITS TRACK FIRST"));
     b.topic("own.clip", Value::Null);
     b.topic("own.track", own_track(0, &[]));
+    b.topic("own.clip", Value::Null); // it was deleted, not only stopped
     assert_eq!((b.press(KNOB), said(&b)), (vec![], "NO CLIP"));
 }
 

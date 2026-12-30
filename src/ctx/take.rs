@@ -1,6 +1,8 @@
 //! The own track plays what the pads of the Push 2 send, and no other one.
 
+use super::clips::Edit;
 use super::{Ask, Ctx, PADS, TAKE, Take, track_ref};
+use crate::model::Play;
 use push_app::script::Refused;
 use serde_json::{Value, json};
 
@@ -33,9 +35,30 @@ impl Ctx {
         }
     }
 
-    /// The pads play this track, or none. Again and again, Live forgets it.
-    pub(super) fn send_take(&mut self, want: Option<u64>) {
+    /// The own track has a clip that records, or that is about to.
+    fn records(&self) -> bool {
+        let (w, own, t) = (&self.set.window, self.track_id(), self.track());
+        let column = w.tracks.iter().position(|t| Some(t.id) == own);
+        let in_slot = |c: usize| w.grid.iter().filter_map(|row| row.get(c)?.clip()).any(|c| c.play == Play::Recording);
+        let starts = || self.asked.iter().any(|a| a.1 == Ask::Edit(Edit::Record)) || t.is_some_and(|t| t.fired_slot.is_some());
+        self.set.clip.get().is_some_and(|c| c.recording)
+            || column.is_some_and(in_slot)
+            || (self.slot_picked() && self.clips.before.is_some() && starts())
+    }
+
+    /// The pads play this track, or none. Again and again, Live forgets it. A track that records is not given back: Live
+    /// would end that. `on`: a Push 2 is there.
+    pub(super) fn send_take(&mut self, want: Option<u64>, on: bool) {
+        let own = self.take.want.is_some() && self.take.want == self.track_id();
+        if own {
+            self.take.records = self.take.has && self.records();
+        }
+        let want = want.or(self.take.want.filter(|_| on && own && self.take.records));
         if want != self.take.want {
+            if let Some(left) = self.take.want.filter(|_| on && self.take.records) {
+                let name = self.find_track(left).map_or(String::new(), |t| format!(" ON {}", t.name));
+                self.say(&format!("NO MORE NOTES INTO THE CLIP{name}"));
+            }
             if want.is_none() {
                 self.ask("play", "give", json!({}));
             }

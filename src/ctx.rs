@@ -2,6 +2,7 @@
 
 mod clip_values;
 mod clips;
+mod gone;
 mod held;
 mod kept;
 mod master;
@@ -98,6 +99,8 @@ struct Take {
     asked: Duration,
     /// Why not: said once.
     no: String,
+    /// It records, or is about to.
+    records: bool,
     /// Other tracks that sound with it, as Live names them.
     also: Value,
 }
@@ -131,6 +134,8 @@ pub struct Ctx {
     script: Script,
     version: String,
     own: Own,
+    /// What was ours when Live went.
+    aside: Option<Own>,
     turns: Turns<What>,
     asked: Vec<(u64, Ask)>,
     take: Take,
@@ -146,6 +151,8 @@ pub struct Ctx {
     pub times: u32,
     /// The drum pad that is picked: Live's number of its rack, and its note.
     pub drum_pad: Option<(u64, u8)>,
+    /// It was picked here. Else it is the one that Live had when we came.
+    pub drum_pad_ours: bool,
     /// For `Page::open`: the page was on the screen already.
     pub again: bool,
     left: bool,
@@ -178,7 +185,8 @@ impl Ctx {
             stage: Stage::default(),
             script: Script::new(NEEDS),
             version: String::new(),
-            own: Own::default(),
+            own: Own::start(),
+            aside: None,
             turns: Turns::default(),
             asked: vec![],
             take: Take::default(),
@@ -189,6 +197,7 @@ impl Ctx {
             said: None,
             times: 0,
             drum_pad: None,
+            drum_pad_ours: false,
             again: false,
             left: false,
             clips: Clips::default(),
@@ -305,11 +314,12 @@ impl Ctx {
         (self.transpose, self.velocity) = Default::default();
     }
 
-    /// Live went or came: another Set can be open.
+    /// Live went or came: it can be another one, or another Set.
     fn away(&mut self) {
+        self.put_aside();
         self.forget();
-        (self.times, self.drum_pad) = (self.times + 1, None);
-        (self.own, self.take) = (Own::default(), Take::default());
+        (self.times, self.drum_pad, self.drum_pad_ours) = (self.times + 1, None, false);
+        self.take = Take::default();
         (self.own_slot, self.playing.rack) = Default::default();
     }
 
@@ -343,7 +353,7 @@ impl Ctx {
                 self.look_for_own();
             }
             "tracks" => {
-                self.set.tracks = model::tracks(data);
+                self.hear_tracks(model::tracks(data));
                 self.switch_again();
             }
             "transport" => {
@@ -412,8 +422,8 @@ impl Ctx {
                     Ask::Turn(What::Param(id), _) | Ask::Reset(What::Param(id))
                         if matches!(no.code.as_str(), "bad_param" | "bad_device") =>
                     {
-                        if self.param(What::Param(id)).is_some() {
-                            self.lose_device();
+                        if self.param(What::Param(id)).is_some() && self.lose_device() {
+                            return;
                         }
                     }
                     _ => {}
@@ -450,7 +460,7 @@ impl Ctx {
                 self.send_turns();
                 self.send_slides();
             }
-            self.send_take(plays.filter(|_| on));
+            self.send_take(plays.filter(|_| on), on);
         }
         self.script.take()
     }

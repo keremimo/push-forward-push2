@@ -201,7 +201,7 @@ fn delete_takes_the_device_away_and_picks_the_next() {
     assert_eq!(b.press(Button::Upper(1)), [delete(INNER[1])]);
     assert_eq!(b.own["device_id"], RACK); // nothing left in there
     // while it follows, Live picks the next one
-    let mut b = Bench::following();
+    let mut b = Bench::free();
     b.press(Button::Delete);
     assert_eq!(b.press(Button::Upper(0)), [delete(number(0, 0))]);
     assert_eq!(b.own["device_id"], "selected");

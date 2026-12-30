@@ -1,6 +1,8 @@
 //! What is ours: a track, a device and a clip, each by Live's number. So it stays the same one when it moves or gets a
-//! new name. Until something is picked, all three follow what is selected on the Push 3.
+//! new name. At first the track is the one that is selected on the Push 3, and it stays that one. The device is one of
+//! this track. Only Shift + Device lets the device follow the Push 3.
 
+use super::gone::Known;
 use super::{Ask, Ctx, What};
 use crate::model::{self, OwnTrack};
 use serde_json::{Map, Value, json};
@@ -8,7 +10,8 @@ use serde_json::{Map, Value, json};
 /// Which one Live shall tell us of.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum Pick {
-    /// Track: selected on the Push 3. Device: selected on the own track. Clip: plays on the own track.
+    /// Track: Live did not say yet which one is selected. Device: selected on the own track. Clip: plays there, or was the
+    /// last one that did.
     #[default]
     Follow,
     Id(u64),
@@ -37,6 +40,10 @@ impl Spot {
 }
 
 impl Pick {
+    pub fn id(self) -> Option<u64> {
+        if let Self::Id(id) = self { Some(id) } else { None }
+    }
+
     fn json(self, follow: &str, id: impl Fn(u64) -> Value) -> Value {
         match self {
             Self::Follow => follow.into(),
@@ -61,8 +68,26 @@ pub(super) struct Own {
     pub(super) before: Option<(Pick, Pick)>,
     /// From this track and scene on. Not set: from the top left pad.
     pub from: Option<(usize, usize)>,
+    /// The track and its clip that played last. It is ours until another one plays.
+    pub(super) seen: Option<(u64, u64)>,
+    pub(super) known: Option<Known>,
+    /// The Set that all this is from.
+    pub(super) master: Option<u64>,
+    /// Devices that were deleted. The list of the track can be older.
+    pub(super) gone: Vec<u64>,
+    /// Device and clip as Live said last: number, name and kind. And if they have to be the same still.
+    pub(super) device_was: Option<(u64, String, String)>,
+    pub(super) clip_was: Option<(u64, String, bool)>,
+    pub(super) check: (bool, bool),
     /// What Live has. Empty: nothing.
     pub(super) sent: Map<String, Value>,
+}
+
+impl Own {
+    /// Nothing is picked: the first device of the track.
+    pub fn start() -> Self {
+        Self { device: Pick::First, ..Self::default() }
+    }
 }
 
 /// What Live said of one of ours.
@@ -112,23 +137,29 @@ impl Ctx {
         }
     }
 
-    /// The picked clip, else the one that plays on the own track.
+    /// It stopped, and nothing plays now.
+    fn stopped_clip(&self) -> Option<u64> {
+        let t = self.track().filter(|t| t.clip.is_none())?;
+        self.own.seen.filter(|s| s.0 == t.id && self.own.clip == Pick::Follow).map(|s| s.1)
+    }
+
+    /// The picked clip, else the one that plays on the own track, or played there last.
     pub fn clip_id(&self) -> Option<u64> {
         match self.own.clip {
             Pick::Id(id) => Some(id),
             Pick::Slot(_) => None,
-            _ => self.track()?.clip,
+            _ => self.track()?.clip.or_else(|| self.stopped_clip()),
         }
     }
 
-    /// The device is one of ours, not the one that is selected in Live.
+    /// The device is ours, not the one that is selected in Live.
     pub fn locked(&self) -> bool {
         self.own.device != Pick::Follow
     }
 
-    /// Nothing is picked: all three follow.
+    /// The device is the one that is selected in Live.
     pub fn follows(&self) -> bool {
-        self.own.track == Pick::Follow && self.own.device == Pick::Follow
+        !self.locked()
     }
 
     /// Its first device is ours too.
@@ -167,13 +198,8 @@ impl Ctx {
         }
     }
 
-    /// All three follow again.
+    /// The device is the one that is selected in Live on the own track. Track and clip stay.
     pub fn follow(&mut self) {
-        if self.own.track != Pick::Follow {
-            self.own.track = Pick::Follow;
-            self.set.track = Told::Waiting;
-        }
-        self.pick_clip(None);
         self.aim(Pick::Follow);
     }
 
@@ -238,7 +264,7 @@ impl Ctx {
     }
 
     /// Of the device that was there before.
-    fn drop_params(&mut self) {
+    pub(super) fn drop_params(&mut self) {
         self.turns.retain(|what| !matches!(what, What::Param(_)));
     }
 
@@ -256,18 +282,29 @@ impl Ctx {
     }
 
     pub(super) fn hear_track(&mut self, data: &Value) {
+        if self.aside.is_some() {
+            return; // is this the same Live? The list says it
+        }
         match model::own_track(data) {
-            Some(t) if matches!(self.own.track, Pick::Id(id) if id != t.id) => {} // the one before
+            Some(t) if self.own.track.id().is_some_and(|id| id != t.id) => {} // the one before
             Some(t) => {
+                if t.id != 0 {
+                    self.own.track = Pick::Id(t.id);
+                }
+                self.own.gone.clear();
+                self.own.seen = t.clip.map(|c| (t.id, c)).or(self.own.seen);
                 self.set.track = Told::Is(t);
                 if self.own.device == Pick::First {
                     self.aim(Pick::First); // now we know which one that is
                 }
                 self.look_in_slot();
+                if self.stopped_clip().is_some() && self.set.clip == Told::Nothing {
+                    (self.set.clip, self.set.notes) = (Told::Waiting, Told::Waiting);
+                }
             }
             None if self.old_news() => {}
             None if self.own.track == Pick::Follow => self.set.track = Told::Nothing,
-            None => self.follow(), // it was deleted
+            None => self.lose_track(),
         }
     }
 
@@ -280,6 +317,11 @@ impl Ctx {
                     Pick::First | Pick::Slot(_) => false,
                 };
                 if ours {
+                    let now = (d.id, d.name.clone(), d.class.clone());
+                    let was = self.own.device_was.replace(now.clone()).filter(|_| std::mem::take(&mut self.own.check.0));
+                    if was.is_some_and(|w| w.0 == now.0 && w != now) {
+                        return self.aim(Pick::First);
+                    }
                     if self.set.device.get().is_none_or(|old| old.id != d.id) {
                         self.drop_params();
                     }
@@ -287,18 +329,7 @@ impl Ctx {
                 }
             }
             None if self.old_news() => {}
-            None => self.lose_device(),
-        }
-    }
-
-    /// It is not there any more.
-    pub(super) fn lose_device(&mut self) {
-        match self.own.device {
-            Pick::Id(_) => self.aim(Pick::Follow),
-            _ => {
-                self.set.device = Told::Nothing;
-                self.drop_params();
-            }
+            None => _ = self.lose_device(),
         }
     }
 
@@ -306,9 +337,21 @@ impl Ctx {
         match model::clip(data) {
             Some(c) if matches!(self.own.clip, Pick::Id(id) if id != c.id) => {}
             Some(_) if matches!(self.own.clip, Pick::Slot(_)) => {}
-            Some(c) => self.set.clip = Told::Is(c),
+            Some(c) => {
+                let now = (c.id, c.name.clone(), c.midi);
+                let was = self.own.clip_was.replace(now.clone()).filter(|_| std::mem::take(&mut self.own.check.1));
+                if was.is_some_and(|w| w.0 == now.0 && w != now) {
+                    return self.pick_clip(None);
+                }
+                self.set.clip = Told::Is(c);
+            }
             None if self.old_news() => {}
-            None if !matches!(self.own.clip, Pick::Id(_)) => self.set.clip = Told::Nothing,
+            None if self.own.clip.id().is_none() => {
+                if self.stopped_clip().is_some() {
+                    self.own.seen = None; // it was deleted
+                }
+                self.set.clip = Told::Nothing;
+            }
             None => {
                 self.pick_clip(None);
                 self.say("THE OWN CLIP IS NOT THERE ANY MORE");
@@ -339,7 +382,7 @@ impl Ctx {
         let want = [
             ("track", self.own.track.json("selected", |id| track_ref(id).into())),
             ("device_id", self.own.device.json("selected", Value::from)),
-            ("clip_id", self.own.clip.json("playing", Value::from)),
+            ("clip_id", self.stopped_clip().map_or_else(|| self.own.clip.json("playing", Value::from), Value::from)),
             ("window", json!({"track": track, "scene": scene, "tracks": tracks, "scenes": scenes})),
             ("notes", notes.map_or(Value::Null, |(from, to)| json!({"from": from, "to": to}))),
         ];

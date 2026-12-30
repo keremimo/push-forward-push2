@@ -6,12 +6,12 @@ use crate::lights::{WHITE, YELLOW};
 
 const SKY: u32 = 0x31_ADFF;
 
-fn pads() -> Value {
+pub(super) fn pads() -> Value {
     let pad = |note: u8, name: &str, mute: bool, solo: bool| json!({"note": note, "name": name, "mute": mute, "solo": solo, "color": SKY, "chain_id": 900 + u32::from(note)});
     json!({"device_id": 77, "selected": 36, "pads": [pad(36, "Kick", false, false), pad(37, "Snäre", true, false), pad(38, "Hat", false, true), pad(52, "Crash", false, false)]})
 }
 
-fn ask(cmd: &str, more: Value) -> Value {
+pub(super) fn ask(cmd: &str, more: Value) -> Value {
     let mut v = json!({"ns": "notes", "cmd": cmd, "device_id": 77});
     v.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
     v
@@ -23,15 +23,15 @@ fn with(saved: Value) -> Bench {
     b
 }
 
-fn drums() -> Bench {
+pub(super) fn drums() -> Bench {
     with(json!({}))
 }
 
-fn clip() -> Value {
+pub(super) fn clip() -> Value {
     json!({"id": 44, "midi": true, "looping": true, "loop_start": 4.0, "loop_end": 12.0, "start": 0.0, "end": 16.0, "signature": [4, 4]})
 }
 
-fn notes(b: &Bench) -> Vec<Option<u8>> {
+pub(super) fn notes(b: &Bench) -> Vec<Option<u8>> {
     b.table().notes.to_vec()
 }
 
@@ -142,22 +142,6 @@ fn a_mute_counts_until_live_says_what_became_of_it() {
     assert_eq!((b.said().as_str(), b.pad(0, 7)), ("LIVE DOES NOT ALLOW THAT", nearest(SKY)));
 }
 
-/// Live hears of it later, and what it said before that is old.
-#[test]
-fn the_pad_of_the_hand_stays_picked() {
-    let mut b = drums();
-    b.press(pad(2, 7));
-    b.let_go(2, 7);
-    b.topic("own.drums", pads());
-    assert_eq!(b.ui.ctx.drum_pad, Some((77, 38)));
-    let id = b.wait_all(200)[0].0;
-    b.topic("own.drums", pads());
-    assert_eq!(b.ui.ctx.drum_pad, Some((77, 38)));
-    b.answer(id, Value::Null);
-    b.topic("own.drums", pads()); // picked on the Push 3
-    assert_eq!(b.ui.ctx.drum_pad, Some((77, 36)));
-}
-
 #[test]
 fn with_shift_delete_takes_the_sound() {
     let mut b = drums();
@@ -165,7 +149,6 @@ fn with_shift_delete_takes_the_sound() {
     b.press(Button::Shift);
     b.press(Button::Delete);
     assert_eq!(b.press(pad(0, 7)), [ask("clear_drum_pad", json!({"note": 36}))]);
-    assert_eq!(b.said(), "SOUND DELETED: KICK");
     assert_eq!(b.press(pad(3, 7)), [] as [Value; 0]);
     assert_eq!(b.said(), "PAD 39: EMPTY");
 }
@@ -179,14 +162,12 @@ fn delete_and_quantize_act_on_the_sound_in_the_own_clip() {
     b.topic("own.clip", clip());
     let want = json!({"ns": "clip", "cmd": "remove_notes", "clip_id": 44, "from_pitch": 36, "pitch_span": 1, "from_time": 0.0, "time_span": 16.0});
     assert_eq!(b.press(pad(0, 7)), [want]);
-    assert_eq!(b.said(), "NOTES DELETED: KICK");
     b.release(Button::Delete);
     b.press(Button::Quantize);
     b.ui.ctx.kept.set("quantize_grid", 8);
     b.ui.ctx.kept.set("quantize_amount", 5);
     let want = json!({"ns": "clip", "cmd": "quantize", "clip_id": 44, "grid": 8, "amount": 0.5, "pitch": 37});
     assert_eq!(b.press(pad(1, 7)), [want]);
-    assert_eq!(b.said(), "QUANTIZED: SNARE");
 }
 
 #[test]

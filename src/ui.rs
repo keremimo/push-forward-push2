@@ -270,6 +270,9 @@ impl Ui {
                 ctx.held.with(Button::StopClip);
                 ctx.ask("session", "stop_all", json!({}));
             }
+            Button::Layout | Button::Octave(_) | Button::Repeat | Button::Accent if self.mode == Button::Session => {
+                ctx.say("ONLY IN NOTE");
+            }
             _ => {
                 if let Some(i) = self.pages.iter().position(|p| p.button() == b) {
                     self.open(i);
@@ -318,6 +321,7 @@ impl Ui {
             self.show(self.before);
         }
         self.fit();
+        self.ctx.playing.look_at(&self.ctx.held);
         let (page, pads) = (&self.pages[self.page], &self.pads[self.pad]);
         let topics = [page.topics(), pads.topics()].concat();
         let notes = pads.notes(&self.ctx).filter(|_| self.ready());

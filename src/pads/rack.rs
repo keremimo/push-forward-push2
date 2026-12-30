@@ -13,17 +13,19 @@ const REST: Duration = Duration::from_millis(150);
 pub fn look(ctx: &mut Ctx) {
     let device = ctx.track().and_then(|t| t.drum_rack).unwrap_or(0);
     if ctx.playing.rack.device != device {
-        (ctx.playing.rack, ctx.drum_pad) = (Rack { device, ..Rack::default() }, None);
+        ctx.playing.rack = Rack { device, ..Rack::default() };
+        ctx.drum_pad = ctx.playing.picks.iter().find(|p| p.0 == device).copied();
+        ctx.drum_pad_ours = ctx.drum_pad.is_some();
     }
     if ctx.playing.rack.tell.is_some_and(|at| ctx.now >= at) {
-        let more = json!({"device_id": device, "note": picked(ctx)});
-        (ctx.playing.rack.tell, ctx.playing.rack.told) = (None, Some(ctx.ask("notes", "select_drum_pad", more)));
+        ctx.playing.rack.tell = None;
+        ctx.ask("notes", "select_drum_pad", json!({"device_id": device, "note": picked(ctx)}));
     }
 }
 
 /// Nobody hears the answers while the pads show something else.
 pub fn open(ctx: &mut Ctx) {
-    (ctx.playing.rack.changes, ctx.playing.rack.told) = Default::default();
+    (ctx.playing.rack.changes, ctx.playing.rack.words) = Default::default();
     look(ctx);
 }
 
@@ -34,8 +36,11 @@ pub fn news(ctx: &mut Ctx, n: &News) -> bool {
         News::Topic(t) if t == "own.drums" => heard(ctx),
         News::Topic(_) => {}
         News::Answer(a) => {
-            if ctx.playing.rack.told == Some(a.id) {
-                ctx.playing.rack.told = None;
+            if let Some(i) = ctx.playing.rack.words.iter().position(|w| w.0 == a.id) {
+                let words = ctx.playing.rack.words.remove(i).1;
+                if a.data.is_ok() {
+                    ctx.say(&words);
+                }
                 return a.data.is_ok();
             }
             let Some(i) = ctx.playing.rack.changes.iter().position(|c| c.id == a.id) else {
@@ -57,12 +62,11 @@ fn heard(ctx: &mut Ctx) {
     changes.iter().for_each(|c| put(ctx, c));
     ctx.playing.rack.changes = changes;
     if ctx.set.drums == Told::Nothing {
-        ctx.drum_pad = None;
+        (ctx.drum_pad, ctx.drum_pad_ours) = (None, false);
     }
-    let r = &ctx.playing.rack;
-    // Live says nothing of an empty one: it stays
-    if let (None, None, Some(note)) = (r.tell, r.told, rack(ctx).and_then(|r| r.selected)) {
-        ctx.drum_pad = Some((r.device, note));
+    // only where we start: what the Push 3 selects later is its own business
+    if let (None, Some(note)) = (ctx.drum_pad, rack(ctx).and_then(|r| r.selected)) {
+        ctx.drum_pad = Some((ctx.playing.rack.device, note));
     }
 }
 
@@ -99,8 +103,12 @@ pub fn picked(ctx: &Ctx) -> Option<u8> {
 }
 
 pub fn pick(ctx: &mut Ctx, note: u8) {
+    let device = ctx.playing.rack.device;
+    ctx.playing.picks.retain(|p| p.0 != device);
+    ctx.playing.picks.push((device, note));
+    ctx.drum_pad_ours = true;
     if picked(ctx) != Some(note) {
-        (ctx.drum_pad, ctx.playing.rack.tell) = (Some((ctx.playing.rack.device, note)), Some(ctx.now + REST));
+        (ctx.drum_pad, ctx.playing.rack.tell) = (Some((device, note)), Some(ctx.now + REST));
         ctx.say(&name(ctx, note));
     }
 }
@@ -128,11 +136,18 @@ pub fn clear(ctx: &mut Ctx, note: u8) {
     if drum(ctx, note).is_none() {
         return ctx.say(&name(ctx, note));
     }
-    ctx.say(&format!("SOUND DELETED: {}", name(ctx, note)));
-    ask(ctx, "clear_drum_pad", json!({"note": note}));
+    let words = format!("SOUND DELETED: {}", name(ctx, note));
+    let id = ask(ctx, "clear_drum_pad", json!({"note": note}));
+    say_later(ctx, id, words);
 }
 
 pub fn copy(ctx: &mut Ctx, from: u8, to: u8) {
-    ctx.say(&format!("COPIED: {}", name(ctx, from)));
-    ask(ctx, "copy_drum_pad", json!({"from": from, "to": to}));
+    let words = format!("COPIED: {}", name(ctx, from));
+    let id = ask(ctx, "copy_drum_pad", json!({"from": from, "to": to}));
+    say_later(ctx, id, words);
+}
+
+/// When Live did it.
+pub fn say_later(ctx: &mut Ctx, id: u64, words: String) {
+    ctx.playing.rack.words.push((id, words));
 }
