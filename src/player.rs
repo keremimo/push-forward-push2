@@ -12,7 +12,7 @@ const LATE: f64 = 0.03;
 /// Beats. The clock is put right a bit now and then. More than this back is a jump of Live.
 const BACK: f64 = 0.1;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Cue {
     /// From the start of the song, or of the pattern.
     pub beat: f64,
@@ -20,6 +20,8 @@ pub struct Cue {
     pub velocity: u8,
     /// In beats.
     pub length: f64,
+    /// From `ways::slot`: a pad that is held plays it, and it ends at once when the pad is let go.
+    pub slot: Option<usize>,
 }
 
 /// What shall be played.
@@ -40,19 +42,29 @@ pub struct Part {
     pub line: Option<Line>,
 }
 
-#[derive(Default)]
+struct Sound {
+    slot: usize,
+    note: u8,
+    ends: Duration,
+}
+
 pub struct Player {
     part: Part,
-    /// Up to this beat all is done. None: not started.
-    done: Option<f64>,
-    /// When the note in this slot ends.
-    ends: [Option<Duration>; PLAYER],
+    /// By note: up to this beat all is done. None: it is new.
+    done: [Option<f64>; 128],
+    sounds: Vec<Sound>,
+}
+
+impl Default for Player {
+    fn default() -> Self {
+        Self { part: Part::default(), done: [None; 128], sounds: vec![] }
+    }
 }
 
 impl Player {
     pub fn put(&mut self, part: Part) {
         if part.owner != self.part.owner {
-            self.done = None;
+            self.done = [None; 128];
         }
         self.part = part;
     }
@@ -63,19 +75,26 @@ impl Player {
             self.silence(hands);
             return None;
         };
-        for (i, end) in self.ends.iter_mut().enumerate() {
-            if end.is_some_and(|e| e <= now) {
-                *end = None;
-                hands.stop(PADS + i);
+        let mut there = [false; 128];
+        self.part.score.cues.iter().for_each(|c| there[usize::from(c.note & 127)] = true);
+        self.sounds.retain(|s| {
+            let stays = there[usize::from(s.note & 127)] && s.ends > now;
+            if !stays {
+                hands.stop(s.slot);
             }
-        }
+            stays
+        });
         let beat = line.beat(now);
-        let oldest = beat - LATE * line.tempo / 60.;
-        // done until now, but not more than a bit ago, and not before a jump back
-        let from = self.done.filter(|d| *d < beat + BACK).map_or(oldest, |d| d.max(oldest));
+        let late = LATE * line.tempo / 60.;
         let mut next: Option<f64> = None;
         let mut due = vec![];
         for cue in &self.part.score.cues {
+            let from = match self.done[usize::from(cue.note & 127)].filter(|d| *d < beat + BACK) {
+                Some(done) => done.max(beat - late),
+                // a finger that is late, but not so late that the next one comes right behind it
+                None if cue.slot.is_some() => beat - late.min(cue.length / 4.),
+                None => beat - late,
+            };
             let mut at = after(cue.beat, self.part.score.every, from);
             while let Some(b) = at.filter(|b| *b <= beat) {
                 due.push(*cue);
@@ -83,29 +102,34 @@ impl Player {
             }
             next = [next, at].into_iter().flatten().reduce(f64::min);
         }
-        self.done = Some(from.max(beat));
+        for (done, there) in self.done.iter_mut().zip(there) {
+            // done until now, but a small step back of the clock is none
+            *done = there.then(|| done.filter(|d| *d < beat + BACK).map_or(beat, |d| d.max(beat)));
+        }
         for cue in due {
             self.start(cue, &line, now, hands);
         }
         let cue = next.map(|b| line.when(b).max(now + Duration::from_micros(100)));
-        self.ends.iter().flatten().copied().chain(cue).min()
+        self.sounds.iter().map(|s| s.ends).chain(cue).min()
     }
 
     fn start<S: Sink>(&mut self, cue: Cue, line: &Line, now: Duration, hands: &Hands<S>) {
-        // a free slot, else the one that ends first
-        let i = (0..PLAYER).min_by_key(|i| self.ends[*i]).unwrap_or(0);
+        // that of the pad, a free one, else the one that ends first
+        let ends = |slot: usize| self.sounds.iter().find(|s| s.slot == slot).map(|s| s.ends);
+        let slot = cue.slot.unwrap_or_else(|| (PADS..PADS + PLAYER).min_by_key(|s| ends(*s)).unwrap_or(PADS));
+        self.sounds.retain(|s| s.slot != slot);
         let length = Duration::try_from_secs_f64((cue.length * 60. / line.tempo).max(0.001)).unwrap_or(Duration::ZERO);
-        self.ends[i] = Some(now + length);
-        hands.start(PADS + i, self.part.channel, cue.note, cue.velocity, self.part.owner);
+        self.sounds.push(Sound { slot, note: cue.note, ends: now + length });
+        if cue.slot.is_some() {
+            hands.start_held(slot, self.part.channel, cue.note, cue.velocity, self.part.owner);
+        } else {
+            hands.start(slot, self.part.channel, cue.note, cue.velocity, self.part.owner);
+        }
     }
 
     fn silence<S: Sink>(&mut self, hands: &Hands<S>) {
-        self.done = None;
-        for (i, end) in self.ends.iter_mut().enumerate() {
-            if end.take().is_some() {
-                hands.stop(PADS + i);
-            }
-        }
+        self.done = [None; 128];
+        self.sounds.drain(..).for_each(|s| hands.stop(s.slot));
     }
 }
 
@@ -143,6 +167,7 @@ pub fn play<S: Sink>(parts: &Receiver<Part>, hands: &Arc<Hands<S>>, start: Insta
 mod tests {
     use super::*;
     use crate::ways::tests::{Log, playing};
+    use crate::ways::{Curve, Ear, Table};
 
     const fn ms(n: u64) -> Duration {
         Duration::from_millis(n)
@@ -152,7 +177,8 @@ mod tests {
     const LINE: Line = Line { at: ms(0), beat: 0., tempo: 120. };
 
     fn part(cues: &[(f64, u8)], every: Option<f64>) -> Part {
-        let cues = cues.iter().map(|(beat, note)| Cue { beat: *beat, note: *note, velocity: 90, length: 0.2 }).collect();
+        let cues =
+            cues.iter().map(|(beat, note)| Cue { beat: *beat, note: *note, velocity: 90, length: 0.2, slot: None }).collect();
         Part { owner: Some(1), channel: 0, score: Score { cues, every }, line: Some(LINE) }
     }
 
@@ -228,6 +254,81 @@ mod tests {
         // the thread had no processor for a second: 4 notes are missing, none comes in a heap
         p.run(ms(1100), &h);
         assert_eq!(h.log().notes(), [(60, 0)]);
+    }
+
+    /// As Repeat makes it: a sixteenth, again and again, for pads that are held.
+    fn repeat(pads: &[(usize, u8)]) -> Part {
+        let cue = |(pad, note): &(usize, u8)| Cue { beat: 0., note: *note, velocity: 90, length: 0.2, slot: Some(*pad) };
+        Part { score: Score { cues: pads.iter().map(cue).collect(), every: Some(0.25) }, ..part(&[], None) }
+    }
+
+    /// Pads in the way that the Push 2 says it.
+    fn ear() -> (Arc<Hands<Log>>, impl FnMut(u8, bool)) {
+        let h = Arc::new(playing());
+        h.put(Table { quiet: true, owner: Some(1), ..Table::new([Some(60); PADS], Curve::Even) });
+        let mut e = Ear::new(h.clone());
+        (h, move |pad, down| _ = e.hear(push_midi::kind::NOTE_ON, [0, 36 + pad, u8::from(down) * 99, 0, 0, 0, 0, 0, 0, 0, 0, 0]))
+    }
+
+    #[test]
+    fn a_held_note_starts_on_the_grid_and_ends_with_the_pad() {
+        let (h, mut hit) = ear();
+        let mut p = Player::default();
+        hit(3, true);
+        p.put(repeat(&[(3, 60)]));
+        assert_eq!(run(&mut p, &h, 60, 260), [(125, 60, 90), (225, 60, 0), (250, 60, 90)]);
+        hit(3, false);
+        assert_eq!(h.log().notes(), [(60, 0)]); // at once, though the player knows nothing yet
+        assert_eq!(run(&mut p, &h, 260, 600), []);
+        p.put(Part::default());
+        assert_eq!(p.run(ms(601), &h), None);
+        assert!(h.log().notes().is_empty());
+    }
+
+    /// Fingers of a chord are never exact, and each of them wakes the player up.
+    #[test]
+    fn a_finger_that_is_a_bit_late_still_plays_but_never_two_times() {
+        let (h, mut hit) = ear();
+        let mut p = Player::default();
+        (3..6).for_each(|pad| hit(pad, true));
+        p.put(repeat(&[(3, 60)]));
+        assert_eq!(run(&mut p, &h, 120, 126), [(125, 60, 90)]);
+        p.put(repeat(&[(3, 60), (4, 64)]));
+        assert_eq!(run(&mut p, &h, 140, 141), [(140, 64, 90)]); // 15 ms late
+        p.put(repeat(&[(3, 60), (4, 64), (5, 67)]));
+        let out = run(&mut p, &h, 160, 251); // 35 ms late: the next time
+        assert_eq!(out.iter().filter(|n| n.2 > 0).map(|n| (n.0, n.1)).collect::<Vec<_>>(), [(250, 60), (250, 64), (250, 67)]);
+        // a short grid: the late one must not come right before the next one
+        let mut short = repeat(&[(3, 72)]);
+        (short.score.every, short.score.cues[0].length) = (Some(1. / 12.), 0.07); // 42 ms
+        p.put(short);
+        assert_eq!(run(&mut p, &h, 312, 320).iter().filter(|n| n.2 > 0).count(), 0); // 20 ms after it
+    }
+
+    #[test]
+    fn a_note_that_is_no_more_in_the_part_ends_at_once() {
+        let h = playing();
+        let mut p = Player::default();
+        p.put(part(&[(0., 60), (0., 64)], Some(0.5)));
+        p.run(ms(0), &h);
+        h.log();
+        p.put(part(&[(0., 64)], Some(0.5)));
+        p.run(ms(10), &h);
+        assert_eq!(h.log().notes(), [(60, 0)]);
+    }
+
+    /// Only its velocity is another one, as pressure makes it.
+    #[test]
+    fn the_same_note_harder_does_not_start_again() {
+        let (h, mut hit) = ear();
+        let mut p = Player::default();
+        hit(3, true);
+        p.put(repeat(&[(3, 60)]));
+        p.run(ms(0), &h);
+        let mut hard = repeat(&[(3, 60)]);
+        hard.score.cues[0].velocity = 120;
+        p.put(hard);
+        assert_eq!(run(&mut p, &h, 5, 130), [(5, 60, 90), (100, 60, 0), (125, 60, 120)]);
     }
 
     #[test]

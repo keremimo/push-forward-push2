@@ -146,7 +146,9 @@ impl DevicePage {
             return;
         }
         let pads = pads["pads"].as_array().map_or(&[][..], Vec::as_slice);
-        match pads.iter().find(|p| p["selected"] == true).and_then(|p| p["chain_id"].as_u64()) {
+        // ours counts first: Live hears of it when the hand has a rest
+        let ours = ctx.drum_pad.filter(|p| p.0 == rack).and_then(|p| pads.iter().find(|x| x["note"] == p.1));
+        match ours.or_else(|| pads.iter().find(|p| p["selected"] == true)).and_then(|p| p["chain_id"].as_u64()) {
             Some(chain) => self.enter_chain(ctx, chain),
             None => ctx.say("PICK A DRUM PAD WITH A SOUND FIRST"),
         }

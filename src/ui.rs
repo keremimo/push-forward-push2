@@ -216,9 +216,13 @@ impl Ui {
                 if let Some(what) = self.knob(e) {
                     self.ctx.turn(what, steps);
                 }
-                e != Enc::Swing
+                true
             }
-            Input::Touch(e, _) => e != Enc::Swing,
+            Input::Touch(..) => true,
+            Input::Pedal(1, v) => {
+                self.ctx.pedal(v);
+                true
+            }
             Input::Press(b) => self.press(b),
             Input::Short(b) => alone::short(&mut self.ctx, b),
             _ => false,
@@ -241,7 +245,7 @@ impl Ui {
         match e {
             Enc::Tempo => Some(What::Tempo),
             Enc::Master => Some(What::Master),
-            Enc::Swing => None,
+            Enc::Swing => Some(What::Swing),
             Enc::N(n) => self.pages[self.page].knob(&self.ctx, n.into()),
         }
     }
@@ -326,7 +330,7 @@ impl Ui {
         }
         let score = pads.score(&self.ctx);
         let part = match owner.filter(|_| !score.cues.is_empty()) {
-            Some(_) => Part { owner, channel: table.channel, score, line: self.ctx.clock.line(self.ctx.now) },
+            Some(_) => Part { owner, channel: table.channel, score, line: self.ctx.line() },
             None => Part::default(),
         };
         if part != self.part {

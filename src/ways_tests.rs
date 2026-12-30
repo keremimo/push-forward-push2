@@ -149,10 +149,10 @@ fn quiet_pads_only_tell_the_others() {
     let (h, mut e) = both();
     e.hear(ON, note(1, 77));
     h.put(Table { quiet: true, ..table() });
+    assert_eq!(h.log().notes(), [(41, 77), (41, 0)]);
     e.hear(ON, note(0, 77));
-    assert_eq!(h.log().notes(), [(41, 77)]);
     e.hear(OFF, note(1, 0)); // from before
-    assert_eq!(h.log().notes(), [(41, 0)]);
+    assert!(h.log().notes().is_empty());
 }
 
 #[test]
@@ -204,6 +204,116 @@ fn bend_and_pedal_come_back_to_rest() {
     assert!(h.log().0.is_empty());
 }
 
+/// The Push 2 itself changes what its strip sends. In the middle of a bend, its way back to rest never comes.
+#[test]
+fn a_bend_ends_when_the_strip_becomes_another_one() {
+    let (h, mut e) = both();
+    e.hear(kind::PITCH_BEND, with_value(0, 0, 500));
+    h.log();
+    h.put(Table { strip: Strip::Mod, ..table() });
+    assert_eq!(h.log().others(), [(kind::PITCH_BEND, 0, 0, 0)]);
+    // or the finger is gone
+    h.put(table());
+    e.hear(kind::PITCH_BEND, with_value(0, 0, 500));
+    h.log();
+    e.hear(OFF, [0, 12, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(h.log().others(), [(kind::PITCH_BEND, 0, 0, 0)]);
+}
+
+#[test]
+fn pressure_for_all_ends_when_it_becomes_one_for_each_key() {
+    let (h, mut e) = both();
+    let channel = Table { pressure: Pressure::Channel, ..table() };
+    for next in [table(), Table { quiet: true, ..channel }] {
+        h.put(channel);
+        e.hear(kind::CHANNEL_PRESS, with_value(0, 0, 60));
+        h.log();
+        h.put(next);
+        assert_eq!(h.log().others(), [(kind::CHANNEL_PRESS, 0, 0, 0)]);
+    }
+}
+
+/// Repeat was switched on: the notes that are held go on as repeated ones.
+#[test]
+fn held_notes_end_when_the_pads_get_quiet() {
+    let (h, mut e) = both();
+    e.hear(ON, note(3, 77));
+    h.log();
+    h.put(Table { quiet: true, ..table() });
+    assert_eq!(h.log().notes(), [(43, 0)]);
+    e.hear(OFF, note(3, 0));
+    assert!(h.log().notes().is_empty());
+}
+
+#[test]
+fn quiet_pads_send_no_pressure() {
+    let (h, mut e) = both();
+    h.put(Table { quiet: true, tell_pressure: true, ..table() });
+    e.hear(ON, note(3, 77));
+    h.start_held(3, 0, 43, 77, Some(1));
+    h.log();
+    assert!(!e.hear(kind::KEY_PRESS, [0, 36 + 3, 50, 0, 0, 0, 0, 0, 0, 0, 0, 0])); // the main loop needs it
+    h.put(Table { quiet: true, pressure: Pressure::Channel, ..table() });
+    e.hear(kind::CHANNEL_PRESS, with_value(0, 0, 60));
+    assert!(h.log().0.is_empty());
+}
+
+#[test]
+fn a_repeated_note_ends_with_its_pad_and_never_starts_after_it() {
+    let (h, mut e) = both();
+    h.put(Table { quiet: true, ..table() });
+    e.hear(ON, note(3, 77));
+    h.start_held(slot(3, 0), 0, 43, 77, Some(1));
+    h.start_held(slot(3, 2), 0, 50, 77, Some(1));
+    assert_eq!(h.log().notes(), [(43, 77), (50, 77)]);
+    e.hear(OFF, note(3, 0));
+    assert_eq!(h.log().notes(), [(43, 0), (50, 0)]);
+    h.start_held(slot(3, 0), 0, 43, 77, Some(1)); // the player did not hear of it yet
+    h.start_held(slot(3, 2), 0, 50, 77, Some(1));
+    assert!(h.log().notes().is_empty());
+    // the end of the press was lost
+    e.hear(ON, note(3, 77));
+    h.silence();
+    h.start_held(slot(3, 0), 0, 43, 77, Some(1));
+    assert!(h.log().notes().is_empty());
+}
+
+#[test]
+fn a_chord_starts_and_ends_as_one() {
+    let (h, mut e) = both();
+    let mut t = Table { notes: [None; PADS], ..table() };
+    (t.notes[0], t.more[0]) = (Some(60), [Some(64), Some(67), None]);
+    (t.notes[1], t.more[1]) = (Some(64), [Some(67), None, Some(71)]);
+    h.put(t);
+    e.hear(ON, note(0, 80));
+    assert_eq!(h.log().notes(), [(60, 80), (64, 80), (67, 80)]);
+    e.hear(kind::KEY_PRESS, [0, 36, 50, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(
+        h.log().0.iter().map(|l| (l.0, l.1[1], l.1[2])).collect::<Vec<_>>(),
+        [60, 64, 67].map(|n| (kind::KEY_PRESS, n, 50))
+    );
+    e.hear(ON, note(1, 90)); // two notes are in both
+    e.hear(OFF, note(0, 0));
+    assert_eq!(h.log().notes(), [(64, 0), (64, 90), (67, 0), (67, 90), (71, 90), (60, 0)]);
+    h.put(table()); // another layout
+    e.hear(OFF, note(1, 0));
+    assert_eq!(h.log().notes(), [(64, 0), (67, 0), (71, 0)]);
+}
+
+#[test]
+fn some_pads_have_a_velocity_of_their_own() {
+    let (h, mut e) = both();
+    let mut t = table();
+    t.fixed[1] = 24;
+    h.put(t);
+    e.hear(ON, note(0, 99));
+    e.hear(ON, note(1, 99));
+    assert_eq!(h.log().notes(), [(40, 99), (41, 24)]);
+    h.put(Table { accent: true, ..t });
+    e.hear(ON, note(1, 99));
+    assert_eq!(h.log().notes()[1], (41, 127));
+}
+
 /// Pads and the main loop at the same time, as fast as they can. At the end of all, each note that was started has ended.
 #[test]
 fn no_note_hangs_whatever_comes_between() {
@@ -229,13 +339,14 @@ fn no_note_hangs_whatever_comes_between() {
             while !stop.load(SeqCst) {
                 h.start(PADS + 1, 0, 42, 90, Some(1));
                 h.stop(PADS + 1);
+                h.start_held(slot(2, 1), 0, 42, 90, Some(1));
             }
         })
     };
     let mut n = 0_u64;
     while !stop.load(SeqCst) {
         n += 1;
-        h.put(Table { owner: [Some(1), None, Some(2)][(n % 3) as usize], ..table() });
+        h.put(Table { owner: [Some(1), None, Some(2)][(n % 3) as usize], quiet: n % 4 == 1, ..table() });
     }
     pads.join().unwrap();
     player.join().unwrap();

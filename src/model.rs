@@ -1,12 +1,16 @@
 //! What Live says, as our own types. What is missing or odd gives something empty, never a panic.
 
 mod ascii;
+mod drums;
 mod folder;
 mod own;
+mod scales;
 
 pub use ascii::ascii;
+pub use drums::{DrumPad, drum_pads, slices};
 pub use folder::{Folder, Line, folder};
 pub use own::*;
+pub use scales::SCALES;
 
 use serde_json::Value;
 
@@ -77,6 +81,8 @@ pub struct Transport {
     pub record_quantize: usize,
     /// 0 none, then 1, 2 and 4 bars.
     pub count_in: usize,
+    /// 0 to 1.
+    pub swing: f64,
 }
 
 /// Topic `scale`: of the whole Set.
@@ -186,6 +192,7 @@ pub fn transport(v: &Value) -> Transport {
         bar: v["signature"][0].as_f64().zip(v["signature"][1].as_f64()).map_or(0., |(n, d)| 4. * n / d.max(1.)),
         record_quantize: count(&v["record_quantize"]),
         count_in: count(&v["count_in"]),
+        swing: v["swing"].as_f64().unwrap_or(0.).clamp(0., 1.),
     }
 }
 
@@ -240,7 +247,7 @@ mod tests {
     #[test]
     fn the_transport() {
         let v = json!({"playing": true, "tempo": 128.5, "metronome": true, "record_mode": false, "session_record": true,
-            "automation": true, "signature": [6, 8], "record_quantize": 5, "count_in": 2});
+            "automation": true, "signature": [6, 8], "record_quantize": 5, "count_in": 2, "swing": 0.5});
         let (tempo, bar, record_quantize, count_in) = (128.5, 3., 5, 2);
         let want = Transport {
             playing: true,
@@ -252,6 +259,7 @@ mod tests {
             bar,
             record_quantize,
             count_in,
+            swing: 0.5,
         };
         assert_eq!(transport(&v), want);
     }

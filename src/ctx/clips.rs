@@ -104,7 +104,7 @@ impl Ctx {
         self.pick_spot(Spot::Is(scene));
     }
 
-    fn pick_spot(&mut self, at: Spot) {
+    pub(super) fn pick_spot(&mut self, at: Spot) {
         self.own.clip = Pick::Slot(at);
         (self.set.clip, self.set.notes) = (Told::Nothing, Told::Nothing);
         self.clips.before = None;

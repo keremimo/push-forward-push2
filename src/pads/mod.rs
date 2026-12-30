@@ -1,8 +1,16 @@
 //! What the 64 pads do, with the scene buttons, arrows, octave buttons and the strip. A new mode: a file here and a line
 //! in [`all`]. See BUILDING.md.
 
+mod bars;
+pub mod chords;
+pub mod drums;
 pub mod keys;
+pub mod play;
+mod rack;
 pub mod session;
+pub mod silent;
+pub mod slices;
+mod tune;
 
 use crate::ctx::{Ctx, News};
 use crate::keys::{Button, Input};
@@ -55,5 +63,12 @@ pub trait Pads {
 
 /// The first one is there at the first start.
 pub fn all(ctx: &mut Ctx) -> Vec<Box<dyn Pads>> {
-    vec![Box::new(session::Session::default()), Box::new(keys::Keys::new(ctx))]
+    vec![
+        Box::new(session::Session::default()),
+        Box::new(silent::Silent::default()),
+        Box::new(drums::Drums::new(ctx)),
+        Box::new(slices::Slices::default()),
+        Box::new(chords::Chords),
+        Box::new(keys::Keys), // the last one of Note: it always fits
+    ]
 }

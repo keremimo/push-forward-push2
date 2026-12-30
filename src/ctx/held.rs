@@ -1,6 +1,7 @@
 //! Buttons and pads that are down now, and if somebody used that a button is.
 
 use crate::keys::Button;
+use crate::ways::MORE;
 use std::time::Duration;
 
 /// Held longer: the user thought of something else, or wanted to see what it does.
@@ -21,10 +22,26 @@ pub struct Pad {
     pub velocity: u8,
 }
 
+/// Notes that a held pad plays. They stay the same until it is let go, whatever the layout is by then.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Sound {
+    pub col: u8,
+    pub row: u8,
+    /// Who hears them.
+    pub track: u64,
+    /// By the numbers of `ways::slot`.
+    pub notes: [Option<u8>; 1 + MORE],
+    /// How hard it was hit, or how hard it is pressed since.
+    pub velocity: u8,
+    /// Not 0: this one, however hard.
+    pub fixed: u8,
+}
+
 #[derive(Default)]
 pub struct Held {
     buttons: Vec<Down>,
     pads: Vec<Pad>,
+    sounds: Vec<Sound>,
 }
 
 impl Held {
@@ -69,9 +86,25 @@ impl Held {
     /// Velocity 0: let go.
     pub(crate) fn pad(&mut self, p: Pad) {
         self.pads.retain(|o| (o.col, o.row) != (p.col, p.row));
+        self.sounds.retain(|o| (o.col, o.row) != (p.col, p.row));
         if p.velocity > 0 {
             self.pads.push(p);
         }
+    }
+
+    /// In the order they were hit.
+    pub fn sounds(&self) -> &[Sound] {
+        &self.sounds
+    }
+
+    /// Its pad was hit just now.
+    pub(crate) fn sound(&mut self, s: Sound) {
+        self.sounds.push(s);
+    }
+
+    /// How hard a pad is pressed. None: all of them.
+    pub(crate) fn press_on(&mut self, pad: Option<(u8, u8)>, value: u8) {
+        self.sounds.iter_mut().filter(|s| pad.is_none_or(|p| p == (s.col, s.row))).for_each(|s| s.velocity = value);
     }
 
     #[cfg(test)]

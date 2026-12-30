@@ -5,7 +5,7 @@
 //! sends its end. So it ends right when the table is another one by then, and the main loop can end all at any time.
 
 use crate::keys::{CC_STRIP, CC_SUSTAIN};
-use push_map::buttons::{PAD_NOTE_MIN, is_pad};
+use push_map::buttons::{NOTE_TOUCH_STRIP, PAD_NOTE_MIN, is_pad};
 use push_midi::kind;
 use std::sync::atomic::{AtomicU8, AtomicU32, AtomicU64, Ordering::SeqCst};
 use std::sync::{Arc, Mutex, PoisonError, TryLockError};
@@ -13,7 +13,14 @@ use std::sync::{Arc, Mutex, PoisonError, TryLockError};
 /// Slots: one for each pad, the rest is for the [`crate::player::Player`].
 pub const PADS: usize = 64;
 pub const PLAYER: usize = 32;
-const SLOTS: usize = PADS + PLAYER;
+/// Notes of a chord besides its first one.
+pub const MORE: usize = 3;
+const SLOTS: usize = PADS + PLAYER + PADS * MORE;
+
+/// The slot of note `n` of a pad: 0 is the first one, then those of its chord.
+pub fn slot(pad: usize, n: usize) -> usize {
+    if n == 0 { pad } else { PADS + PLAYER + pad * MORE + n - 1 }
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Pressure {
@@ -65,6 +72,10 @@ pub struct Table {
     pub(crate) owner: Option<u64>,
     /// By pad, bottom left first. None: silent.
     pub notes: [Option<u8>; PADS],
+    /// More notes of a pad, for chords.
+    pub more: [[Option<u8>; MORE]; PADS],
+    /// This velocity, however hard the pad is hit. 0: by the hit.
+    pub fixed: [u8; PADS],
     /// From 0.
     pub channel: u8,
     /// Velocity by how hard it was hit. From [`Curve::table`].
@@ -86,6 +97,8 @@ impl Table {
         Self {
             owner: None,
             notes,
+            more: [[None; MORE]; PADS],
+            fixed: [0; PADS],
             channel: 0,
             curve: curve.table(),
             accent: false,
@@ -104,8 +117,23 @@ impl Table {
     }
 
     /// Of a note, from how hard the pad was hit.
-    pub fn velocity(&self, hit: u8) -> u8 {
-        if self.accent { 127 } else { self.curve[usize::from(hit & 127)] }
+    pub fn velocity(&self, pad: usize, hit: u8) -> u8 {
+        match self.fixed[pad] {
+            _ if self.accent => 127,
+            0 => self.curve[usize::from(hit & 127)],
+            v => v,
+        }
+    }
+
+    /// All notes of a pad, with their place in [`slot`].
+    pub fn all(&self, pad: usize) -> impl Iterator<Item = (usize, u8)> {
+        let more = self.more[pad].into_iter().zip(1..);
+        self.notes[pad].into_iter().map(|n| (0, n)).chain(more.filter_map(|(n, i)| Some((i, n?))))
+    }
+
+    /// As one number, for all threads.
+    fn mode(&self) -> u32 {
+        u32::from(self.quiet) | (self.pressure as u32) << 8 | (self.strip as u32) << 16
     }
 }
 
@@ -131,6 +159,10 @@ pub struct Hands<S> {
     count: AtomicU32,
     /// As in the table, 0: none.
     owner: AtomicU64,
+    /// As in the table: [`Table::mode`].
+    mode: AtomicU32,
+    /// A bit for each pad that is down.
+    down: AtomicU64,
     /// What sounds: 0, or [`voice`].
     slots: [AtomicU32; SLOTS],
     /// Is it away from rest: 0, or its channel + 1.
@@ -158,6 +190,8 @@ impl<S: Sink> Hands<S> {
             table: Mutex::new(Table::silent()),
             count: AtomicU32::new(0),
             owner: AtomicU64::new(0),
+            mode: AtomicU32::new(Table::silent().mode()),
+            down: AtomicU64::new(0),
             slots: [const { AtomicU32::new(0) }; SLOTS],
             levers: [const { AtomicU8::new(0) }; 3],
         }
@@ -169,13 +203,26 @@ impl<S: Sink> Hands<S> {
         *self.table.lock().unwrap_or_else(PoisonError::into_inner) = t;
         self.count.fetch_add(1, SeqCst);
         let owner = t.owner.unwrap_or(0);
+        let old = self.mode.swap(t.mode(), SeqCst);
         if self.owner.swap(owner, SeqCst) != owner {
-            self.silence();
+            return self.silence();
+        }
+        // the Push 2 changes what it sends: the way back to rest may never come
+        let [quiet, pressure, strip, _] = (old ^ t.mode()).to_le_bytes();
+        if strip != 0 {
+            self.rest(Lever::Bend);
+        }
+        if quiet | pressure != 0 {
+            self.rest(Lever::Press);
+        }
+        if quiet != 0 && t.quiet {
+            (0..PADS).for_each(|pad| self.let_go(pad)); // from now on the player has them
         }
     }
 
-    /// Ends all that sounds.
+    /// Ends all that sounds. A pad that is down now has to be hit again.
     pub fn silence(&self) {
+        self.down.store(0, SeqCst);
         for slot in &self.slots {
             let v = slot.swap(0, SeqCst);
             if v != 0 {
@@ -215,6 +262,22 @@ impl<S: Sink> Hands<S> {
         }
     }
 
+    /// Only while the pad of this slot is down.
+    pub(crate) fn start_held(&self, slot: usize, channel: u8, note: u8, velocity: u8, owner: Option<u64>) {
+        let pad = if slot < PADS { slot } else { slot.saturating_sub(PADS + PLAYER) / MORE };
+        let down = || self.down.load(SeqCst) >> (pad % PADS) & 1 == 1;
+        if down() {
+            self.start(slot, channel, note, velocity, owner);
+            if !down() {
+                self.stop(slot); // let go in between
+            }
+        }
+    }
+
+    fn let_go(&self, pad: usize) {
+        (0..=MORE).for_each(|n| self.stop(slot(pad, n)));
+    }
+
     pub(crate) fn stop(&self, slot: usize) {
         let v = self.slots[slot].swap(0, SeqCst);
         if v != 0 && !self.sounds(v) {
@@ -241,7 +304,8 @@ impl<S: Sink> Hands<S> {
     fn push(&self, lever: Lever, t: &Table, value: i32) {
         self.levers[lever as usize].store(t.channel + 1, SeqCst);
         self.lever(lever, t.channel, value);
-        if self.owner.load(SeqCst) != t.owner.unwrap_or(0) {
+        let other = !matches!(lever, Lever::Sustain) && self.mode.load(SeqCst) != t.mode();
+        if other || self.owner.load(SeqCst) != t.owner.unwrap_or(0) {
             self.levers[lever as usize].store(t.channel + 1, SeqCst);
             self.rest(lever);
         }
@@ -281,23 +345,38 @@ impl<S: Sink> Ear<S> {
         let pad = is_pad(data[1]).then(|| usize::from(data[1] - PAD_NOTE_MIN));
         match (kind, pad) {
             (kind::NOTE_ON, Some(pad)) if data[2] > 0 => {
-                if let Some(note) = t.notes[pad].filter(|_| !t.quiet) {
-                    h.start(pad, t.channel, note, t.velocity(data[2]), t.owner);
+                h.down.fetch_or(1 << pad, SeqCst);
+                if !t.quiet {
+                    for (n, note) in t.all(pad) {
+                        h.start(slot(pad, n), t.channel, note, t.velocity(pad, data[2]), t.owner);
+                    }
+                    if h.mode.load(SeqCst) & 1 == 1 {
+                        h.let_go(pad); // quiet since a moment
+                    }
                 }
             }
-            (kind::NOTE_ON | kind::NOTE_OFF, Some(pad)) => h.stop(pad),
+            (kind::NOTE_ON | kind::NOTE_OFF, Some(pad)) => {
+                h.down.fetch_and(!(1 << pad), SeqCst);
+                h.let_go(pad);
+            }
+            // no finger on the strip
+            (kind::NOTE_ON | kind::NOTE_OFF, None) if data[1] == NOTE_TOUCH_STRIP && (kind == kind::NOTE_OFF || data[2] == 0) => {
+                h.rest(Lever::Bend);
+            }
             (kind::KEY_PRESS, Some(pad)) => {
-                let v = h.slots[pad].load(SeqCst);
-                if v != 0 && t.pressure == Pressure::Poly {
-                    let [note, channel, ..] = v.to_le_bytes();
-                    h.out.send(kind, [channel, note, data[2], 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+                for n in 0..=MORE {
+                    let v = h.slots[slot(pad, n)].load(SeqCst);
+                    if v != 0 && t.pressure == Pressure::Poly && !t.quiet {
+                        let [note, channel, ..] = v.to_le_bytes();
+                        h.out.send(kind, [channel, note, data[2], 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+                    }
                 }
                 return !t.tell_pressure;
             }
             (kind::CHANNEL_PRESS, _) => {
                 if value(data) == 0 {
                     h.rest(Lever::Press);
-                } else if t.pressure == Pressure::Channel && t.owner.is_some() {
+                } else if t.pressure == Pressure::Channel && !t.quiet && t.owner.is_some() {
                     h.push(Lever::Press, t, value(data));
                 }
                 return !t.tell_pressure;

@@ -9,6 +9,7 @@ pub mod device;
 pub mod mix;
 pub mod quantize;
 pub mod row;
+pub mod scale;
 pub mod setup;
 
 use crate::ctx::{Ctx, EIGHT, News, Switch, What};
@@ -71,6 +72,7 @@ pub fn all(ctx: &mut Ctx) -> Vec<Box<dyn Page>> {
         Box::new(clip::ClipPage::default()),
         Box::new(quantize::Quantize::default()),
         Box::new(convert::Convert::default()),
+        Box::new(scale::ScalePage::default()),
         Box::new(setup::SetupPage::default()),
     ];
     all.extend(browse::Way::ALL.map(|w| Box::new(browse::Browse::new(w)) as Box<dyn Page>));
