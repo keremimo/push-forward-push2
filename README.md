@@ -1,7 +1,7 @@
 # Push 2
 
 An add-on for Ableton Push 3 Standalone. Plug a Push 2 into the USB-A port, and it controls the same Live, with a view
-of its own. For example, the Push 2 shows your clips and the mixer while you play notes on the Push 3.
+of its own. For example, you play one track on the Push 2 and another one on the Push 3.
 
 ![The Device page: eight parameters of EQ Eight](docs/device.png)
 
@@ -10,7 +10,7 @@ This is an unofficial add-on. Ableton does not support it.
 ## What you need
 
 - Push 3 Standalone with PushForward.
-- The PushHack Remote Script, turned on in Live. It comes with PushForward. If it is too old, the Push 2 shows
+- The PushHack Remote Script 0.7.0 or newer, turned on in Live. It comes with PushForward. If it is too old, the Push 2 shows
   `UPDATE PUSHFORWARD, THEN RESTART LIVE`.
 - A Push 2 and a USB cable. Its own power supply is better, see "Power".
 
@@ -19,7 +19,7 @@ Push 3, wait about 30 seconds.
 
 ## Clips
 
-The pads always show 8 tracks and 8 scenes.
+Press **Session**. The pads show 8 tracks and 8 scenes.
 
 | You want to | Do this |
 |---|---|
@@ -30,6 +30,20 @@ The pads always show 8 tracks and 8 scenes.
 | See other tracks and scenes | Arrows. With **Shift**: 8 at a time |
 
 The Push 2 has its own place in the Set. The Push 3 does not move with it.
+
+## Notes
+
+Press **Note**. The pads play the track that is picked on the Push 2, a MIDI track. It stays this track when you select
+another one on the Push 3.
+
+- A pad to the right is one half tone higher, a pad up is five.
+- The key note of the Set's scale has the colour of the track. The other notes of the scale are grey. Notes you play are green.
+- **Octave** up and down move the pads.
+- Pads send velocity, and pressure for each key. The touch strip is pitch bend. A pedal in the first socket is sustain.
+
+To play another track, press the button below its name. **Session** shows the clips again.
+
+While you play, the input of the track in Live is `Push 2 Pads`. After that, the track gets its old input back.
 
 ## Mix
 
@@ -58,8 +72,8 @@ Press **Device**. The 8 knobs turn 8 parameters of a device. **Page** left and r
 | Lock the first device of another track | The button below the name of the track |
 | Follow the Push 3 again | **Shift + Device** |
 
-The lock ends by itself when the device or its track is moved, renamed or deleted, and when Live restarts. It also ends
-when you delete or move something in front of it. So a knob does not turn the wrong device.
+The lock stays when the device or its track is moved or gets a new name. It ends when one of them is deleted, and when
+Live restarts. A device in a rack or on a return track is shown when you select it on the Push 3.
 
 ## On both pages
 
@@ -72,7 +86,7 @@ when you delete or move something in front of it. So a knob does not turn the wr
 | Tempo knob | 1 BPM a step. With **Shift**: 0.1 |
 | Knob at the top right | Volume of the master |
 
-Hold **Shift** to turn the 8 knobs and the master volume in small steps.
+Hold **Shift** to turn the 8 knobs and the master volume in small steps. Put a finger on a knob to see its value large.
 
 ## Power
 
@@ -88,11 +102,10 @@ You can plug in the power supply at any time. The lights get bright a few second
 
 ## What it does not do
 
-- It plays no notes, and it has no step sequencer and no browser.
-- It shows no device inside a rack, on a return track or on the master. The screen says `NOT HERE`.
+- It has no step sequencer, no drum layout, no Repeat and no browser.
+- It does not open racks: you cannot go to a device in a rack with the buttons of the Push 2.
 - It makes no new clips. An empty pad does nothing.
-- It shows the first 24 tracks and 40 scenes. If the Set has more, the screen says `MORE IN LIVE`.
-- The touch strip and the swing knob do nothing.
+- The swing knob and the second pedal do nothing.
 
 ## Build it
 
@@ -104,3 +117,5 @@ make test
 make package    # push2.tar.gz
 cargo test pages -- --ignored    # draws all pages to target/pages/
 ```
+
+To add a page or a pad mode, see [BUILDING.md](BUILDING.md).
