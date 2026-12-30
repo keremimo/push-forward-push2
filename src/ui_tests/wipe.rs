@@ -74,7 +74,7 @@ fn the_start_value_shows_at_once() {
     let mut p = param(2000, 1);
     (p["v"], p["display"]) = (0.25.into(), "start".into());
     let more = b.answer(sent[0].0, p);
-    assert_eq!((page(&b).knobs[0].at, page(&b).knobs[0].text.as_str()), (0.25, "start"));
+    assert_eq!(page(&b).knobs[0].as_ref().map(|k| (k.at, k.text.as_str())), Some((0.25, "start")));
     assert_eq!(more, NONE);
 }
 
@@ -156,7 +156,7 @@ fn a_list_of_values_shows_their_names() {
     let list =
         json!({"quantized": true, "v": 1.0, "min": 0.0, "max": 2.0, "items": ["Low Pass", "Bänd", "High Pass"], "display": "x"});
     let mut b = with(list);
-    let text = |b: &Bench| page(b).knobs[0].text.clone();
+    let text = |b: &Bench| page(b).knobs[0].as_ref().unwrap().text.clone();
     assert_eq!((text(&b).as_str(), knobs(&b).split(' ').next()), ("x", Some("P1")));
     b.press(Input::Turn(Enc::N(0), 8));
     assert_eq!(text(&b), "High Pass"); // Live did not say it yet

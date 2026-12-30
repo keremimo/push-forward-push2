@@ -3,6 +3,7 @@
 mod across;
 mod again;
 mod alone;
+mod banks;
 mod browse;
 mod browse_load;
 mod clip_page;

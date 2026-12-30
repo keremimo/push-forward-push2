@@ -58,9 +58,10 @@ pub fn device(knobs: usize, text: &str) -> View {
         macros: false,
         bank: 0,
         banks: knobs.div_ceil(8) * 3,
+        bank_name: None,
         none: (knobs == 0).then_some("NO DEVICE"),
         locked: knobs > 1,
-        knobs: (0..knobs).map(knob).collect(),
+        knobs: (0..knobs).map(|i| Some(knob(i))).collect(),
         autos: (0..knobs as u8).map(|i| i % 3).collect(),
         tracks: (0..4).map(|i| name("3-Audio", i)).collect(),
     }))
@@ -77,19 +78,16 @@ pub fn rack(text: &str) -> View {
     v
 }
 
-/// For the README.
-pub fn eq() -> View {
+/// A bank with a name, and with a place where nothing is. For the README too.
+pub fn bank(name: &str) -> View {
     let mut v = device(8, "");
     let Body::Device(d) = &mut v.body else { unreachable!() };
-    let names = ["1 Filter On", "1 Type", "1 Frequency", "1 Gain", "1 Resonance", "2 Filter On", "2 Type", "2 Frequency"];
-    let words = ["On", "Low Cut 12dB", "120 Hz", "0.0 dB", "0.71", "On", "Bell", "850 Hz"];
-    for (i, k) in d.knobs.iter_mut().enumerate() {
-        (k.name, k.text) = (names[i].into(), words[i].into());
-    }
-    d.autos = vec![0, 0, 1, 0, 0, 0, 0, 0];
-    d.row = ["< BACK", "Serum 2", "EQ Eight", "Reverb"].map(tab).to_vec();
-    d.path = ["2-Bass", "Rack", "Chain 2", "EQ Eight"].map(String::from).to_vec();
-    d.picked = Some(2);
+    let of = [("Filter On", "On"), ("Filter Type", "Low Pass"), ("Filter Freq", "1.2 kHz"), ("Filter Res", "34 %")];
+    let of = of.into_iter().chain([("Envelope", "-12 %"), ("", ""), ("Drive", "2.0 dB"), ("Morph", "0 %")]).enumerate();
+    d.knobs = of.map(|(i, (n, t))| (!n.is_empty()).then(|| knob(n, t, (i as f64 + 1.) / 9.))).collect();
+    (d.autos, d.bank, d.banks, d.bank_name) = (vec![0, 0, 1, 0, 0, 0, 0, 0], 2, 9, Some(name.into()));
+    (d.row, d.picked) = (["Arpeggiator", "Operator", "Reverb"].map(tab).to_vec(), Some(1));
+    d.path = ["2-Bass", "Operator"].map(String::from).to_vec();
     for (t, text) in d.tracks.iter_mut().zip(["1-Drums", "2-Bass", "3-Keys", "4-Voice"]) {
         t.text = text.into();
     }
