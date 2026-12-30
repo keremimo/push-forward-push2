@@ -66,6 +66,10 @@ impl Page for SetupPage {
         Button::Setup
     }
 
+    fn aside(&self) -> bool {
+        true
+    }
+
     fn name(&self) -> &'static str {
         "setup"
     }

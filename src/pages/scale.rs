@@ -53,6 +53,10 @@ impl Page for ScalePage {
         Button::Scale
     }
 
+    fn aside(&self) -> bool {
+        true
+    }
+
     fn name(&self) -> &'static str {
         "scale"
     }

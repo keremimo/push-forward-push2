@@ -57,6 +57,8 @@ pub struct Ui {
     page: usize,
     /// Comes back after a passing one.
     before: usize,
+    /// The last one that is not `aside`.
+    home: usize,
     pads: Vec<Box<dyn Pads>>,
     /// The button of the mode that is on, and which one that is.
     mode: Button,
@@ -90,6 +92,7 @@ impl Ui {
     fn with(mut ctx: Ctx, pages: Vec<Box<dyn Page>>, pads: Vec<Box<dyn Pads>>) -> Self {
         let page = pages.iter().position(|p| p.name() == ctx.kept.text("page")).unwrap_or(0);
         ctx.kept.set("page", pages[page].name());
+        let home = if pages[page].aside() { 0 } else { page };
         let mode = if ctx.kept.text("pads") == "note" { Button::Note } else { Button::Session };
         Self {
             saved: ctx.kept.json(),
@@ -98,6 +101,7 @@ impl Ui {
             pages,
             page,
             before: page,
+            home,
             pads,
             mode,
             pad: 0,
@@ -307,6 +311,9 @@ impl Ui {
     }
 
     fn open(&mut self, page: usize) {
+        if page == self.page && self.pages[page].aside() {
+            return self.show(self.home);
+        }
         self.ctx.again = page == self.page;
         self.show(page);
         self.pages[page].open(&mut self.ctx);
@@ -318,6 +325,9 @@ impl Ui {
             self.page = page;
         }
         if !self.pages[page].passing() {
+            if !self.pages[page].aside() {
+                self.home = page;
+            }
             self.before = page;
             self.ctx.kept.set("page", self.pages[page].name());
         }

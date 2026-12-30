@@ -306,6 +306,8 @@ The folders are beside each other. On the right of the picked folder you see wha
 | Tempo knob | 1 BPM a step. With **Shift**: 0.1 |
 | Knob at the top right | Volume of the master |
 
+**Scale**, **Setup** and **Convert** close their page when you press them again. The page from before comes back.
+
 Hold **Shift** to turn the 8 knobs and the master volume in small steps. Put a finger on a knob to see its value large.
 
 ## Setup

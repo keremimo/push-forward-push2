@@ -129,6 +129,10 @@ impl Page for Convert {
         Button::Convert
     }
 
+    fn aside(&self) -> bool {
+        true
+    }
+
     fn name(&self) -> &'static str {
         "convert"
     }

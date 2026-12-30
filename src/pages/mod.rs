@@ -43,6 +43,11 @@ pub trait Page {
         false
     }
 
+    /// Its button closes it too: then the last page that is not so comes back.
+    fn aside(&self) -> bool {
+        false
+    }
+
     /// First of all: all but the pads and the scene buttons. True: it was for us. Take only what you use, the rest is
     /// for the pads and then for `ui`.
     fn input(&mut self, ctx: &mut Ctx, i: Input) -> bool;
