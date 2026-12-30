@@ -53,15 +53,16 @@ Press **Mix**. The 8 knobs belong to the 8 tracks above the pads.
 
 | You want to | Do this |
 |---|---|
-| Choose volume, pan or a send | Buttons above the screen |
-| Mute a track | Hold **Mute**, press the button below its name |
-| Solo a track | Hold **Solo**, press the button below its name |
-
-There are buttons for the first 6 sends.
+| Choose volume, pan or a send | Buttons above the screen. **Page** shows more sends |
+| See the return tracks | The last button above the screen. Again: the other tracks |
+| Have volume, pan and all sends of one track | **Mix** again. **Page** shows more sends. **Mix** once more: 8 tracks |
 
 ## Devices
 
-Press **Device**. The 8 knobs turn 8 parameters of a device. **Page** left and right show the next ones.
+![The Device page: eight parameters of EQ Eight, in a rack](docs/device.png)
+
+Press **Device**. The 8 knobs turn 8 parameters of a device. **Page** left and right show the next ones. The screen shows
+the way to the device: track, rack, chain, device.
 
 - **FOLLOWS PUSH 3**: the knobs belong to the device that you select on the Push 3.
 - **LOCKED**: the knobs stay on one device, whatever you select on the Push 3.
@@ -71,9 +72,37 @@ Press **Device**. The 8 knobs turn 8 parameters of a device. **Page** left and r
 | Lock a device of this track | The button above its name |
 | Lock the first device of another track | The button below the name of the track |
 | Follow the Push 3 again | **Shift + Device** |
+| Go into a rack | Press the button of the locked rack again. You see its chains, the knobs are its macros |
+| Go into a chain | Press its button, then press it again |
+| Go out again | The first button, `< BACK` |
+| Go into a drum rack | The same. You get the devices of the drum pad that is picked |
+| Mute or solo a chain | Hold **Mute** or **Solo**, press the button of the chain |
+| Switch a device off and on | **Shift** + the button above its name |
+| Move a device | Pick it, hold **Duplicate**, press the left or right arrow |
+| Delete a device | Hold **Delete**, press the button above its name. **Undo** brings it back |
+| See more than 8 devices or chains | **Shift + Page** left and right |
 
 The lock stays when the device or its track is moved or gets a new name. It ends when one of them is deleted, and when
-Live restarts. A device in a rack or on a return track is shown when you select it on the Push 3.
+Live restarts.
+
+A yellow square beside a knob: its automation plays. A grey one: a hand has overridden the automation.
+
+## Tracks and values
+
+These work on the Mix page and on the Device page.
+
+| You want to | Do this |
+|---|---|
+| Pick a track | The button below its name |
+| Mute or solo a track | Hold **Mute** or **Solo**, press the button below its name |
+| Mute, solo or stop the picked track | Press **Mute**, **Solo** or **Stop Clip** short and alone |
+| Fold or unfold a group in Live | **Shift** + the button below its name. The Push 2 always shows all tracks |
+| Pick the master | **Master**. Again: back to the track from before |
+| Pick a return track | Hold **Master**, press the button below its name |
+| Bring back the start value | Hold **Delete**, touch the knob. If its automation plays in the clip of this track, the automation is deleted first. Touch again for the value |
+| Delete only the automation | Hold **Delete**, then **Automate** too, and touch the knob. Only for the picked track. The value stays |
+
+The Push 2 does not delete tracks or chains. Do that on the Push 3.
 
 ## On both pages
 
@@ -87,6 +116,30 @@ Live restarts. A device in a rack or on a return track is shown when you select 
 | Knob at the top right | Volume of the master |
 
 Hold **Shift** to turn the 8 knobs and the master volume in small steps. Put a finger on a knob to see its value large.
+
+## Setup
+
+Press **Setup**. The buttons above and below a list go through it, its knob too. All of it stays after a restart.
+
+| List | What it does |
+|---|---|
+| Lights, Screen | How bright. **Full** is the most that the power allows |
+| Curve | **Soft**: loud notes with little force. **Hard**: you need more force |
+| Sensitivity | How easily a pad reacts at all |
+| Pressure | One value for each pad, one for all pads, or none |
+| Strip | Pitch bend or modulation |
+| Pedal 2 | What the pedal in the second socket does |
+| Keep apart | On: the track that you select on the Push 3 does not hear the pads of the Push 2 |
+
+The line below shows the versions of the add-on and of the script, and where the power comes from.
+
+If other tracks in Live hear the pads too, the screen says `ALSO PLAYS` and their names.
+
+## User mode
+
+Press **User**. Now all controls go to the User Port of the Push 2, and you can use them for your own MIDI mapping in
+Live. In the MIDI settings of Live, switch on **Remote** for `Ableton Push 2 User Port`. The pads play no notes of the
+add-on, and it sets no lights. **User** again: back.
 
 ## Power
 
@@ -103,7 +156,6 @@ You can plug in the power supply at any time. The lights get bright a few second
 ## What it does not do
 
 - It has no step sequencer, no drum layout, no Repeat and no browser.
-- It does not open racks: you cannot go to a device in a rack with the buttons of the Push 2.
 - It makes no new clips. An empty pad does nothing.
 - The swing knob and the second pedal do nothing.
 

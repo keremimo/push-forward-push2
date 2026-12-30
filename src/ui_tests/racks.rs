@@ -109,6 +109,19 @@ fn the_first_button_goes_out() {
     assert_eq!(b.own["device_id"], number(0, 0)); // a device again
 }
 
+/// The first press only takes it from the Push 3.
+#[test]
+fn a_rack_that_is_followed_is_locked_first() {
+    let mut b = Bench::following();
+    b.topic("own.track", own_track(0, &["Serum", "Rack", "EQ"]));
+    b.topic("own.device", rack(false));
+    b.press(Button::Upper(1));
+    b.topic("own.device", rack(false));
+    assert_eq!((row(&b).as_str(), page(&b).locked), ("Serum [Rack] EQ", true));
+    b.press(Button::Upper(1));
+    assert_eq!(row(&b), "< BACK [Chain 1] Chain 2 Chain 3");
+}
+
 #[test]
 fn only_a_rack_opens() {
     let mut b = Bench::locked();
@@ -244,7 +257,7 @@ fn a_drum_rack_opens_at_the_picked_pad() {
     let (mut b, id) = at_pads();
     b.press(Button::Upper(0)); // the hand is somewhere else by now
     b.answer(id, json!({"pads": [pad(37, 1, true)]}));
-    assert_eq!(b.own["device_id"], number(0, 0));
+    assert_eq!((said(&b), b.own["device_id"].clone()), ("", json!(number(0, 0))));
 }
 
 #[test]

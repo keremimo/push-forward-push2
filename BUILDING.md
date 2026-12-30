@@ -33,6 +33,12 @@ Return the value for a knob in `Page::knob`. Turning it, showing it large and se
 - Name tracks, clips, devices and parameters by `id` (`track_ref(id)`), never by place. The place can be another one by now.
 - Pick with `pick_track`, `pick_device`, `pick_clip`. The commands are in the PushHack documentation of PushForward.
 
+Delete with a knob, automation, and a finger on the knob work by themselves for each `ctx::What`. `Ctx::wipe` knows which
+command brings back its start value: a new value that has one gets a line there.
+
+What the user can choose in Setup is one line in `pages/setup.rs`: name, key in `ctx.kept`, options, start. If it is not
+in the settings, the start value counts. What the Push 2 itself has to know is in `power::Setup` and goes out as `Out::Setup`.
+
 ## Notes
 
 Return a `ways::Table` from `Pads::notes`. The listening thread plays it, without you. For other notes, return another
