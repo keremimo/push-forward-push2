@@ -6,6 +6,7 @@ mod row;
 pub use row::{Level, Row, Tab};
 
 use super::{Page, lower, name_lamps, names, upper_lamps};
+use crate::alone;
 use crate::ctx::{Ctx, EIGHT, News, Switch, Told, What};
 use crate::keys::{Button, Dir, Input};
 use crate::lights::Lamps;
@@ -91,8 +92,8 @@ impl DevicePage {
             self.delete(ctx, &row, n);
         } else if ctx.held.with(Button::Shift) {
             ctx.switch(Switch::Device(tab.id));
-        } else if ctx.held.is(Button::Mute) || ctx.held.is(Button::Solo) {
-            // only chains have that
+        } else if let Some(b) = alone::held_switch(ctx) {
+            ctx.say(&format!("{} DOES NOTHING WITH A DEVICE", alone::word(b)));
         } else if row.picked == Some(n) && ctx.locked() {
             self.go_in(ctx);
         } else {
@@ -238,7 +239,10 @@ impl Page for DevicePage {
             Input::Press(Button::Page(dir)) if ctx.held.is(Button::Shift) => self.scroll(ctx, dir == Dir::Right),
             Input::Press(Button::Page(Dir::Left)) => self.bank = self.bank.saturating_sub(1),
             Input::Press(Button::Page(_)) => self.bank = (self.bank + 1).min(banks(ctx).saturating_sub(1)),
-            Input::Press(Button::Arrow(dir @ (Dir::Left | Dir::Right))) if ctx.held.with(Button::Duplicate) => {
+            // with a clip that was taken it goes to the pads: they look for a place for it
+            Input::Press(Button::Arrow(dir @ (Dir::Left | Dir::Right)))
+                if ctx.taken_clip().is_none() && ctx.held.with(Button::Duplicate) =>
+            {
                 self.shift(ctx, if dir == Dir::Right { 1 } else { -1 });
             }
             Input::Press(Button::Lower(n)) => lower(ctx, n),

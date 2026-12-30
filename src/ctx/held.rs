@@ -10,7 +10,8 @@ const SHORT: Duration = Duration::from_millis(400);
 struct Down {
     button: Button,
     since: Duration,
-    used: bool,
+    /// So often.
+    used: u32,
 }
 
 /// From top left.
@@ -51,7 +52,11 @@ impl Held {
 
     /// Is it down? Then what comes now is something else for its sake, and letting it go means nothing more.
     pub fn with(&mut self, b: Button) -> bool {
-        self.buttons.iter_mut().find(|d| d.button == b).map(|d| d.used = true).is_some()
+        self.buttons.iter_mut().find(|d| d.button == b).map(|d| d.used += 1).is_some()
+    }
+
+    pub fn uses(&self, b: Button) -> u32 {
+        self.buttons.iter().find(|d| d.button == b).map_or(0, |d| d.used)
     }
 
     pub fn since(&self, b: Button) -> Option<Duration> {
@@ -60,13 +65,13 @@ impl Held {
 
     /// It is held so long now, and nobody used it. Says so once.
     pub fn long(&mut self, b: Button, now: Duration, long: Duration) -> bool {
-        let long = self.buttons.iter().any(|d| d.button == b && !d.used && now >= d.since + long);
+        let long = self.buttons.iter().any(|d| d.button == b && d.used == 0 && now >= d.since + long);
         long && self.with(b)
     }
 
     pub(crate) fn press(&mut self, button: Button, now: Duration) {
         self.release(button, now); // that release was lost
-        self.buttons.push(Down { button, since: now, used: false });
+        self.buttons.push(Down { button, since: now, used: 0 });
     }
 
     /// True: it was a short press, and nothing else.
@@ -75,7 +80,7 @@ impl Held {
             return false;
         };
         let d = self.buttons.swap_remove(i);
-        !d.used && now < d.since + SHORT
+        d.used == 0 && now < d.since + SHORT
     }
 
     /// In the order they were hit.
@@ -109,7 +114,7 @@ impl Held {
 
     #[cfg(test)]
     pub(crate) fn used(&self, b: Button) -> bool {
-        self.buttons.iter().any(|d| d.button == b && d.used)
+        self.buttons.iter().any(|d| d.button == b && d.used > 0)
     }
 }
 

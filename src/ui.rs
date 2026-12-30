@@ -65,6 +65,8 @@ pub struct Ui {
     power: Option<(Power, Duration)>,
     /// All controls go to Live's own MIDI mapping, but for the User button.
     user: bool,
+    /// The page of Quantize opened because its button is held: the page before, and how often the button was used then.
+    looked: Option<(usize, u32)>,
     /// A finger is on this one.
     finger: Option<Enc>,
     /// Knobs that did their part since Delete is down.
@@ -101,6 +103,7 @@ impl Ui {
             pad: 0,
             power: None,
             user: false,
+            looked: None,
             finger: None,
             wiped: vec![],
             table: Table::silent(),
@@ -143,6 +146,7 @@ impl Ui {
                     self.pads[self.pad].tick(&mut self.ctx);
                     edit::tick(&mut self.ctx);
                     if let Some(i) = self.ctx.open.take().and_then(|b| self.pages.iter().position(|p| p.button() == b)) {
+                        self.looked = (i != self.page).then_some((self.page, self.ctx.held.uses(self.pages[i].button())));
                         self.open(i);
                     }
                 }
@@ -185,6 +189,7 @@ impl Ui {
                 self.ctx.held.press(b, now);
                 self.wiped.clear();
             }
+            Input::Release(Button::Quantize) if self.looked.is_some() => self.look_back(),
             Input::Release(b) => short = self.ctx.held.release(b, now).then_some(Input::Short(b)),
             Input::Pad { col, row, velocity } => self.ctx.held.pad(Pad { col, row, velocity }),
             Input::Touch(e, true) => self.finger = Some(e),
@@ -194,6 +199,18 @@ impl Ui {
         if self.ready() {
             self.pass(i);
             short.map(|i| self.pass(i));
+        }
+    }
+
+    /// The page of Quantize was only there because the hand looked for a pad.
+    fn look_back(&mut self) {
+        let uses = self.ctx.held.uses(Button::Quantize);
+        self.ctx.held.release(Button::Quantize, self.ctx.now);
+        if let Some((page, before)) = self.looked.take()
+            && uses > before
+            && self.pages[self.page].button() == Button::Quantize
+        {
+            self.show(page);
         }
     }
 
@@ -268,7 +285,7 @@ impl Ui {
             Button::TapTempo => _ = ctx.ask("transport", "tap_tempo", json!({})),
             Button::StopClip if shift => {
                 ctx.held.with(Button::StopClip);
-                ctx.ask("session", "stop_all", json!({}));
+                alone::stop_all(ctx);
             }
             _ => {
                 if let Some(i) = self.pages.iter().position(|p| p.button() == b) {

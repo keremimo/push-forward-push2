@@ -1,6 +1,7 @@
 //! Session: 8 tracks and 8 scenes, one pad for each clip. While its button is held: the whole Set, 8 x 8 clips a pad.
 
 use super::Pads;
+use crate::alone;
 use crate::ctx::{BLOCK, Ctx, EIGHT, News, track_ref};
 use crate::keys::{Button, Dir, Input};
 use crate::lights::{self, GREEN, Lamps, RED, WHITE};
@@ -20,8 +21,6 @@ const OWN: u128 = 1000;
 pub struct Session {
     /// Pads that were pressed just now: track, scene, when.
     pressed: Vec<(usize, usize, Duration)>,
-    /// Duplicate is held: this clip, and if a copy of it is somewhere already.
-    taken: Option<(u64, bool)>,
 }
 
 fn clip(ctx: &Ctx, track: usize, scene: usize) -> Option<&SlotClip> {
@@ -37,11 +36,13 @@ impl Session {
             return; // the Set ends before
         };
         if ctx.held.with(Button::StopClip) {
-            ctx.ask("track", "stop", json!({"track": track_ref(t)}));
+            alone::stop(ctx, t);
+        } else if let Some(b) = alone::held_switch(ctx) {
+            alone::switch(ctx, b, t);
         } else if ctx.held.with(Button::Delete) {
             there(ctx, clip, Ctx::delete_clip);
         } else if ctx.held.with(Button::Duplicate) {
-            self.copy(ctx, clip, t, s);
+            copy(ctx, clip, t, s);
         } else if ctx.held.with(Button::Select) {
             pick(ctx, clip, track, scene);
         } else if ctx.held.with(Button::Quantize) {
@@ -55,27 +56,15 @@ impl Session {
         }
     }
 
-    /// The first pad with a clip is what, the next ones are where.
-    fn copy(&mut self, ctx: &mut Ctx, clip: Option<u64>, track: u64, scene: u64) {
-        match (&mut self.taken, clip) {
-            (Some((id, _)), _) if clip == Some(*id) => {}
-            (Some((id, copied)), _) => {
-                *copied = true;
-                ctx.paste_clip(*id, track, scene);
-            }
-            (None, Some(id)) => {
-                self.taken = Some((id, false));
-                ctx.say("NOW TAP WHERE THE COPY GOES");
-            }
-            (None, None) => ctx.say("NO CLIP THERE"),
-        }
-    }
-
     fn scene(&mut self, ctx: &mut Ctx, scene: usize) {
         let Some(id) = ctx.set.window.row(scene).map(|r| r.id) else {
             return;
         };
-        if ctx.held.with(Button::Delete) {
+        if ctx.held.with(Button::StopClip) {
+            alone::stop_all(ctx);
+        } else if let Some(b) = alone::held_switch(ctx) {
+            ctx.say(&format!("{} DOES NOTHING WITH A SCENE", alone::word(b)));
+        } else if ctx.held.with(Button::Delete) {
             ctx.delete_scene(id);
         } else if ctx.held.with(Button::Duplicate) {
             ctx.copy_scene(id);
@@ -113,6 +102,22 @@ impl Session {
             Play::Playing if !first_half(PULSE) => lights::dim(color),
             _ => color,
         }
+    }
+}
+
+/// The first pad with a clip is what, the next ones are where.
+fn copy(ctx: &mut Ctx, clip: Option<u64>, track: u64, scene: u64) {
+    match (ctx.taken_clip(), clip) {
+        (Some(id), _) if clip == Some(id) => {}
+        (Some(id), _) => {
+            ctx.use_taken();
+            ctx.paste_clip(id, track, scene);
+        }
+        (None, Some(id)) => {
+            ctx.take_clip(id);
+            ctx.say("NOW TAP WHERE THE COPY GOES");
+        }
+        (None, None) => ctx.say("NO CLIP THERE"),
     }
 }
 
@@ -177,8 +182,8 @@ impl Pads for Session {
         Button::Session
     }
 
-    fn open(&mut self, _: &mut Ctx) {
-        self.taken = None;
+    fn open(&mut self, ctx: &mut Ctx) {
+        ctx.end_taken();
     }
 
     fn input(&mut self, ctx: &mut Ctx, i: Input) -> bool {
@@ -190,13 +195,15 @@ impl Pads for Session {
             (Input::Pad { col, row, .. }, None) => self.pad(ctx, track + usize::from(col), scene + usize::from(row)),
             (Input::Press(Button::Scene(n)), Some(from)) => go_to(ctx, from, None, n.into()),
             (Input::Press(Button::Scene(n)), None) => self.scene(ctx, scene + usize::from(n)),
-            (Input::Press(Button::Duplicate), _) => self.taken = None,
             (Input::Release(Button::Duplicate), _) => {
-                if let Some((id, false)) = self.taken.take() {
+                if let Some(id) = ctx.end_taken() {
                     ctx.copy_clip(id);
                 }
             }
             (Input::Press(Button::Arrow(dir)), _) => {
+                if ctx.held.with(Button::Duplicate) {
+                    ctx.use_taken();
+                }
                 let far = match () {
                     () if overview.is_some() => BLOCK as isize,
                     () if ctx.held.is(Button::Shift) => EIGHT as isize,

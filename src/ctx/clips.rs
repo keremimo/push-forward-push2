@@ -76,6 +76,14 @@ pub(crate) struct Clips {
     made: Option<Made>,
     /// Automate is held, and Delete with it is not for the whole clip.
     pub not_all: bool,
+    taken: Option<Taken>,
+}
+
+/// Duplicate is held, and this clip was tapped: the next pads are where its copies go.
+struct Taken {
+    clip: u64,
+    /// It has a copy, or the hand went on to look for a place: letting go makes none.
+    done: bool,
 }
 
 impl Ctx {
@@ -90,6 +98,25 @@ impl Ctx {
             self.say(if self.slot_picked() { "THIS SLOT IS EMPTY" } else { "NO CLIP: HOLD SELECT AND TAP ONE" });
         }
         id
+    }
+
+    pub fn take_clip(&mut self, clip: u64) {
+        self.clips.taken = Some(Taken { clip, done: false });
+    }
+
+    /// The clip that goes onto the next pad.
+    pub fn taken_clip(&self) -> Option<u64> {
+        self.clips.taken.as_ref().filter(|_| self.held.is(Button::Duplicate)).map(|t| t.clip)
+    }
+
+    /// Duplicate was used for something: letting it go copies nothing.
+    pub fn use_taken(&mut self) {
+        self.clips.taken.iter_mut().for_each(|t| t.done = true);
+    }
+
+    /// Duplicate was let go, or it is down once more. Some: this clip shall have a copy in the next free slot.
+    pub fn end_taken(&mut self) -> Option<u64> {
+        self.clips.taken.take().filter(|t| !t.done).map(|t| t.clip)
     }
 
     /// Something is picked. Else the own clip is the one that plays.

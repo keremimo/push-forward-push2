@@ -11,6 +11,7 @@ mod device;
 mod drums;
 mod edit;
 mod hang;
+mod held;
 mod key_steps;
 mod keys;
 mod mix;
