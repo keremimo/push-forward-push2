@@ -26,16 +26,17 @@ Press **Session**. The pads show 8 tracks and 8 scenes.
 | Start a clip | Tap its pad. It blinks until it plays |
 | Start a scene | Press the button to the right of its row |
 | Stop a track | Hold **Stop Clip**, tap a pad of the track |
-| Stop all clips | **Shift + Stop Clip** |
+| Stop all clips | **Shift + Stop Clip**. Or hold **Stop Clip**, press a scene button |
+| Mute or solo a track | Hold **Mute** or **Solo**, tap a pad of the track |
 | See other tracks and scenes | Arrows. With **Shift**: 8 at a time |
 | See the whole Set | Hold **Session**. A pad is 8 x 8 clips. White: you are here. Green: clips play. Tap a pad to go there |
 | Pick a clip, but not start it | Hold **Select**, tap the pad. An empty pad: **Record** starts there |
 | Pick what your track has in a scene | Hold **Select**, press the scene button |
 | Delete a clip or a scene | Hold **Delete**, tap the pad or press the scene button |
-| Copy a clip | Hold **Duplicate**, tap the clip, then tap where the copy goes. A clip that is there is replaced |
+| Copy a clip | Hold **Duplicate**, tap the clip, then tap where the copy goes. The arrows move the pads while you look for the place. A clip that is there is replaced |
 | Copy a clip to the next free pad | Hold **Duplicate**, tap the clip, let go |
 | Copy a scene | Hold **Duplicate**, press the scene button |
-| Quantize a clip | Hold **Quantize**, tap the pad |
+| Quantize a clip | Hold **Quantize**, tap the pad. If the page of Quantize opened, it closes when you let go |
 
 The Push 2 has its own place in the Set. The Push 3 does not move with it.
 
@@ -51,7 +52,7 @@ for a moment each second.
 | **Double Loop** | Makes the loop twice as long, with its notes |
 | **Quantize** | Quantizes it. Hold it for half a second: a page with grid, amount and quantize while you record. It also shows the count-in |
 | **Convert** | A page with what Live can make of it, see "Convert" |
-| **Automate** | Records automation, on and off. With **Shift**: brings back automation that you changed by hand. With **Delete**: deletes all automation of the clip when you let go. If you touch or turn a knob before, only its automation is deleted |
+| **Automate** | Records automation, on and off. With **Shift**: brings back automation that you changed by hand. With **Delete**: deletes all automation of the clip when you let go. If you touch or turn a knob before, only its automation is deleted. If you tap a pad before, only that clip is deleted |
 
 ## The Clip page
 
@@ -70,7 +71,8 @@ a sixteenth.
 Press **Convert**, then a button below the screen.
 
 - An audio clip: a new track with its harmony, melody or drums as notes, or with the clip in a Simpler or a Drum Rack.
-- The selected pad of a drum rack on your track: a track of its own.
+- The drum pad that you picked: a track of its own. If you did not pick one, it is the pad that is selected in Live. The screen
+  shows its name.
 - A Simpler with slices on your track: a Drum Rack.
 
 Live can need some seconds. The screen says the name of the new track.
@@ -197,28 +199,30 @@ Press **Mix**. The 8 knobs belong to the 8 tracks above the pads.
 Press **Device**. The 8 knobs turn 8 parameters of a device. **Page** left and right show the next ones. The screen shows
 the way to the device: track, rack, chain, device.
 
-- **FOLLOWS PUSH 3**: the knobs belong to the device that you select on the Push 3.
-- **LOCKED**: the knobs stay on one device, whatever you select on the Push 3.
+- **LOCKED**: the knobs stay on one device, whatever you select on the Push 3. This is the normal case.
+- **FOLLOWS PUSH 3**: the knobs go to the device that is selected on the Push 3, on the track of the Push 2. This is only
+  so after **Shift + Device**.
 
 | You want to | Do this |
 |---|---|
-| Lock a device of this track | The button above its name |
-| Lock the first device of another track | The button below the name of the track |
-| Follow the Push 3 again | **Shift + Device** |
-| Go into a rack | Press the button of the locked rack again. You see its chains, the knobs are its macros |
+| Pick a device of this track | The button above its name |
+| Pick the first device of another track | The button below the name of the track |
+| Let the device follow the Push 3 | **Shift + Device**. The track stays. Pick a device to lock it again |
+| Go into a rack | Press the button of the picked rack again. You see its chains, the knobs are its macros |
 | Go into a chain | Press its button, then press it again |
 | Go out again | The first button, `< BACK` |
 | Go into a drum rack | The same. You get the devices of the drum pad that is picked |
-| Mute or solo a chain | Hold **Mute** or **Solo**, press the button of the chain |
+| Mute or solo a chain | Hold **Mute** or **Solo**, press the button of the chain. A device has no mute: switch it off |
 | Switch a device off and on | **Shift** + the button above its name |
-| Move a device | Pick it, hold **Duplicate**, press the left or right arrow |
+| Move a device | Pick it, hold **Duplicate**, press the left or right arrow. If you took a clip in Session with **Duplicate**, the arrows move the pads |
 | Delete a device | Hold **Delete**, press the button above its name. **Undo** brings it back |
 | See more than 8 devices or chains | **Shift + Page** left and right |
 
 The lock stays when the device or its track is moved or gets a new name. It ends when one of them is deleted, and when
 Live restarts.
 
-A yellow square beside a knob: its automation plays. A grey one: a hand has overridden the automation.
+A yellow square beside a knob: its automation plays. An empty square: you changed the value by hand, and the automation is
+off. **Shift + Automate** brings it back. The screen shows what the squares mean.
 
 ## Tracks and values
 
@@ -227,12 +231,12 @@ These work on the Mix page and on the Device page. The buttons below the screen 
 | You want to | Do this |
 |---|---|
 | Pick a track | The button below its name |
-| Mute or solo a track | Hold **Mute** or **Solo**, press the button below its name |
+| Mute, solo or stop a track | Hold **Mute**, **Solo** or **Stop Clip**, press the button below its name. **M** at a name: muted. **S**: solo |
 | Mute, solo or stop the picked track | Press **Mute**, **Solo** or **Stop Clip** short and alone |
 | Fold or unfold a group in Live | **Shift** + the button below its name. The Push 2 always shows all tracks |
 | Pick the master | **Master**. Again: back to the track from before |
 | Pick a return track | Hold **Master**, press the button below its name |
-| Bring back the start value | Hold **Delete**, touch the knob. If its automation plays in the clip of this track, the automation is deleted first. Touch again for the value |
+| Bring back the start value | Hold **Delete**, touch the knob. If its automation plays in the clip of the picked track, only the automation is deleted. This is also so for volume, pan and sends of the picked track. Touch again for the value |
 | Delete only the automation | Hold **Delete**, then **Automate** too, and touch the knob. Only for the picked track. The value stays |
 
 The Push 2 does not delete tracks or chains. Do that on the Push 3.
@@ -243,7 +247,7 @@ The Push 2 does not delete tracks or chains. Do that on the Push 3.
 
 | Press | What you pick is loaded |
 |---|---|
-| **Browse** | In place of the picked device. An effect never replaces an instrument, it goes on the track. With a drum pad picked: onto that pad. **Shift + Browse**: not onto the pad |
+| **Browse** | In place of the picked device, if both are of the same kind: instrument, audio effect or MIDI effect. If not, it goes beside the device or on the track. An effect never takes the place of an instrument. A new instrument takes the place of the old one of the track. If you picked a drum pad on the Push 2: onto that pad. **Shift + Browse**: not onto the pad |
 | **Add Device** | After the picked device. **Shift + Add Device**: before it. No device: on the track |
 | **Add Track** | On a new track. First press the button below **MIDI**, **AUDIO** or **RETURN**. The track stays, also when you load nothing |
 
@@ -258,6 +262,8 @@ The folders are beside each other. On the right of the picked folder you see wha
 | Buttons above a list | Go to this list |
 | Buttons below the screen | **PREVIEW**, **CLOSE**, **LOAD**, **LOAD + STAY** |
 
+- A drum kit never goes onto a pad. It takes the place of the instrument of the track.
+- Live Sets are not loaded here. Open them on the Push 3.
 - To the left of **LOAD** you see what it does, for example `REPLACE Operator` or `AFTER EQ Eight`. If the track does not take
   what you picked, you see why.
 - **LOAD** closes the page. **LOAD + STAY** goes to the next line, so that you can try sounds. The next one replaces the one you
