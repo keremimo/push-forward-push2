@@ -2,6 +2,8 @@
 //!
 //!   measure delay          how long a note takes through a thread like ours, 1000 notes
 //!   measure beat           how exact the beat is that Live tells. Live must play
+//!   measure tap PORT SECONDS   a port of that name plays a note four times a second
+//!   measure press CLIENT:PORT SECONDS   presses a pad of a Push: sends it to the port that its buttons feed
 //!   measure play TRACK     the pads of the Push 2 play this track (0 = first), until SIGTERM. Stop the add-on first
 //!
 //! `play` changes the input of the track. The script gives it back: at the end, and 5 s after a kill.
@@ -25,9 +27,16 @@ fn main() -> Result<()> {
     match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         ["delay"] => delay(),
         ["beat"] => beat(),
+        ["tap", port, seconds] => tap(port, seconds.parse().map_err(Error::other)?),
+        ["press", to, seconds] => {
+            let bad = || Error::other("CLIENT:PORT");
+            let (client, port) = to.split_once(':').ok_or_else(bad)?;
+            let to = Addr { client: client.parse().map_err(Error::other)?, port: port.parse().map_err(Error::other)? };
+            notes(&Out::open(&wait_settled(), "Measure Press")?, to, 60, seconds.parse().map_err(Error::other)?)
+        }
         ["play", track] => play(track.parse().map_err(Error::other)?),
         _ => {
-            println!("measure delay | beat | play TRACK");
+            println!("measure delay | beat | tap PORT SECONDS | press CLIENT:PORT SECONDS | play TRACK");
             Ok(())
         }
     }
@@ -81,6 +90,20 @@ fn delay() -> Result<()> {
         list.sort();
         let at = |part: usize| list.get((list.len() * part / 1000).min(list.len().saturating_sub(1))).copied().unwrap_or_default();
         println!("{name}: {} notes, middle {:?}, 99 % {:?}, 99.9 % {:?}, longest {:?}", list.len(), at(500), at(990), at(999), at(1000));
+    }
+    Ok(())
+}
+
+fn tap(port: &str, seconds: u32) -> Result<()> {
+    let out = Out::open(&wait_settled(), port)?;
+    sleep(Duration::from_secs(2)); // Live finds the new port
+    notes(&out, ALL, 60, seconds)
+}
+
+fn notes(out: &Out, to: Addr, note: u8, seconds: u32) -> Result<()> {
+    for i in 0..seconds * 8 {
+        out.note(to, 0, note, if i % 2 == 0 { 100 } else { 0 })?;
+        sleep(Duration::from_millis(125));
     }
     Ok(())
 }
