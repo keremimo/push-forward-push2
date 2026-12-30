@@ -18,11 +18,13 @@ The traits are in `src/pages/mod.rs` and `src/pads/mod.rs`, with a comment on ea
 
 ## Who gets an input
 
-The page, then the pads, then `ui.rs`. Pads, pressure and scene buttons skip the page. `input` returns `true` if it was for
+The page, then the pads, then `edit.rs` (the own clip), then `ui.rs`. Only the lengths of a held Fixed Length come before the page. Pads, pressure and scene buttons skip the page. `input` returns `true` if it was for
 you: then nobody else gets it. Presses and releases both come. After a short press that nobody used, `Input::Short` comes too.
 
 A page that is there only for a moment says so with `passing`. After `ctx.leave()` the page before it comes back. `close` is the
 place to stop what plays or waits. An answer from Live comes to its page also after that. `pages/browse` is an example.
+
+To open a page without its button, set `ctx.open` to that button.
 
 Held buttons are in `ctx.held`. `is` only looks. `with` also marks the button as used, so that letting it go does nothing.
 
@@ -57,7 +59,7 @@ Write the test first and see it fail. `src/ui_tests/mod.rs` has `Bench`, a made-
 `unused()` lists the controls that do nothing: take yours off the list.
 
     make test
-    cargo test pages -- --ignored    # pictures in target/pages/. Add yours in src/paint/tests.rs, and look at it
+    cargo test pages -- --ignored    # pictures in target/pages/. Add yours in src/paint/tests/samples.rs and tests.rs, and look at it
 
 ## Do not
 

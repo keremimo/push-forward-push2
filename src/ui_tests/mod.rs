@@ -19,6 +19,7 @@ mod racks;
 mod session;
 mod setup;
 mod shelf;
+mod together;
 mod unused;
 mod user;
 mod wipe;
