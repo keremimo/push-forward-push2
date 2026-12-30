@@ -26,6 +26,9 @@ impl Ctx {
         let Some(clip) = clip else {
             return self.say("NO CLIP");
         };
+        if !matches!(what, What::Param(_) | What::Master | What::Volume(_) | What::Pan(_) | What::Send(..)) {
+            return self.say("THIS HAS NO AUTOMATION");
+        }
         let Some(id) = self.number(what) else {
             return self.say("PICK ITS TRACK FIRST");
         };

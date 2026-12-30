@@ -160,3 +160,73 @@ fn a_list_of_values_shows_their_names() {
     b.press(Input::Turn(Enc::N(0), -8));
     assert_eq!(text(&b), "Low Pass");
 }
+
+fn whole(clip: usize) -> Value {
+    json!({"ns": "clip", "cmd": "clear_automation", "clip_id": clip})
+}
+
+/// Delete is down, Automate too, and then both are let go. What Live hears after the presses.
+fn both(b: &mut Bench, between: &[Input], first: Button) -> Vec<Value> {
+    b.press(Button::Delete);
+    assert_eq!(b.press(Button::Automate), NONE);
+    let mut sent: Vec<_> = between.iter().flat_map(|i| b.press(*i)).collect();
+    b.wait(600);
+    let second = if first == Button::Delete { Button::Automate } else { Button::Delete };
+    sent.extend(b.release(first));
+    sent.extend(b.release(second));
+    sent
+}
+
+#[test]
+fn delete_and_automate_is_the_whole_clip_or_only_the_knobs_that_followed() {
+    let end = |n| Input::Touch(Enc::N(n), false);
+    let turn = |n| Input::Turn(Enc::N(n), 1);
+    for first in [Button::Automate, Button::Delete] {
+        let mut b = automated(1);
+        assert_eq!(both(&mut b, &[], first), [whole(44)]);
+        assert_eq!(both(&mut b, &[KNOB, turn(0), end(0)], first), [clear(44, 200_001)]);
+        assert_eq!(both(&mut b, &[turn(0), turn(0)], first), [clear(44, 200_001)]); // a turn without a finger
+        let two = [KNOB, end(0), Input::Touch(Enc::N(1), true), end(1)];
+        assert_eq!(both(&mut b, &two, first), [clear(44, 200_001), clear(44, 200_002)]);
+        assert_eq!(both(&mut b, &[Input::Touch(Enc::Swing, true)], first), NONE); // no value: still not all
+        assert_eq!(both(&mut b, &[], first), [whole(44)]);
+    }
+}
+
+#[test]
+fn a_finger_that_rests_on_a_knob_has_to_turn_it() {
+    let mut b = automated(1);
+    b.press(KNOB);
+    assert_eq!(both(&mut b, &[Input::Turn(Enc::N(0), 1)], Button::Automate), [clear(44, 200_001)]);
+    assert_eq!(both(&mut b, &[], Button::Automate), [whole(44)]);
+}
+
+#[test]
+fn automate_alone_only_records() {
+    let mut b = automated(1);
+    let set = json!({"ns": "transport", "cmd": "set", "automation": true});
+    assert_eq!(b.press(Button::Automate), [set]);
+    assert_eq!(b.press(Input::Turn(Enc::N(0), 1))[0]["cmd"], "set_param");
+    b.press(Input::Touch(Enc::N(0), false));
+    assert_eq!(b.release(Button::Automate), NONE);
+}
+
+#[test]
+fn user_mode_in_the_middle_leaves_nothing_behind() {
+    let mut b = automated(1);
+    b.press(Button::Delete);
+    b.press(Button::Automate);
+    b.press(KNOB);
+    b.press(Button::User);
+    b.press(Button::User);
+    assert_eq!(both(&mut b, &[], Button::Automate), [whole(44)]);
+}
+
+#[test]
+fn what_can_have_no_automation_says_so() {
+    let mut b = Bench::clip();
+    b.press(Button::Clip);
+    for knob in [KNOB, Input::Touch(Enc::Tempo, true)] {
+        assert_eq!((both(&mut b, &[knob], Button::Automate), said(&b)), (vec![], "THIS HAS NO AUTOMATION"));
+    }
+}

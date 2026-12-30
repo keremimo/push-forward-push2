@@ -19,7 +19,7 @@ pub fn first(ctx: &mut Ctx, i: Input) -> bool {
             ctx.fix(true, n.into());
             return true;
         }
-        // Delete and Automate: a knob that follows is meant alone, see `Ctx::wipe`. So the whole clip waits for the release
+        // Delete and Automate: a knob that follows is meant alone, see `Ctx::wipe`. So the whole clip waits until one is let go
         Input::Press(Button::Automate) => {
             ctx.clips.not_all = false;
             return ctx.held.with(Button::Delete);
@@ -27,8 +27,10 @@ pub fn first(ctx: &mut Ctx, i: Input) -> bool {
         Input::Touch(_, true) | Input::Turn(..) | Input::Press(Button::Delete) if ctx.held.is(Button::Automate) => {
             ctx.clips.not_all = true;
         }
-        Input::Release(Button::Automate) => {
-            if !std::mem::take(&mut ctx.clips.not_all) && ctx.held.with(Button::Delete) {
+        // the first of the two that is let go: fingers do not go up in order
+        Input::Release(b @ (Button::Automate | Button::Delete)) => {
+            let other = if b == Button::Delete { Button::Automate } else { Button::Delete };
+            if ctx.held.with(other) && !std::mem::replace(&mut ctx.clips.not_all, true) {
                 ctx.clear_automation();
             }
         }
