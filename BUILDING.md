@@ -39,6 +39,11 @@ Return a `ways::Table` from `Pads::notes`. The listening thread plays it, withou
 table: notes that sound still end right. Notes that play by themselves (Repeat): return a `Score`, name the topic `own.play`, and
 set `quiet` in the table.
 
+What all modes of the button Note share is in `src/pads/play.rs`: Accent, Repeat, strip, pressure, pedals and arrows. A new
+layout, for example steps: a line in `KEYS` or `DRUMS` there, and in `Pads::fits` ask for it with `DRUMS.is(ctx, "steps")`. Put it
+into `pads::all` before `Keys`, which always fits. Call `play::hit` for each pad that plays, then a held note ends right. Add
+the layout to `src/ui_tests/hang.rs`.
+
 ## Tests
 
 Write the test first and see it fail. `src/ui_tests/mod.rs` has `Bench`, a made-up Live: `b.press(...)` returns what goes to Live,

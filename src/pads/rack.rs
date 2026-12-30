@@ -9,6 +9,7 @@ use std::time::Duration;
 const AGAIN: Duration = Duration::from_secs(2);
 /// The answer is lost.
 const LOST: Duration = Duration::from_secs(5);
+const NAME: usize = 18;
 /// Live hears of a picked pad when the hand has a rest.
 const REST: Duration = Duration::from_millis(150);
 
@@ -79,9 +80,11 @@ pub fn drum(ctx: &Ctx, note: u8) -> Option<&DrumPad> {
     ctx.playing.rack.drums.iter().find(|p| p.note == note)
 }
 
-/// For the screen.
+/// For the screen, short enough that there is room for more.
 pub fn name(ctx: &Ctx, note: u8) -> String {
     match drum(ctx, note) {
+        // names are ASCII
+        Some(p) if p.name.len() > NAME => format!("{}..", p.name[..NAME].trim_end()),
         Some(p) if !p.name.is_empty() => p.name.clone(),
         Some(_) => format!("PAD {note}"),
         None => format!("PAD {note}: EMPTY"),

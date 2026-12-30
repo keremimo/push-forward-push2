@@ -36,12 +36,65 @@ The Push 2 has its own place in the Set. The Push 3 does not move with it.
 Press **Note**. The pads play the track that is picked on the Push 2, a MIDI track. It stays this track when you select
 another one on the Push 3.
 
-- A pad to the right is one half tone higher, a pad up is five.
-- The key note of the Set's scale has the colour of the track. The other notes of the scale are grey. Notes you play are green.
-- **Octave** up and down move the pads.
-- Pads send velocity, and pressure for each key. The touch strip is pitch bend. A pedal in the first socket is sustain.
+What the pads are depends on the track:
 
-To play another track, press the button below its name. **Session** shows the clips again.
+| Track | Pads |
+|---|---|
+| With a drum rack | Drums |
+| With a Simpler that plays slices | One pad for each slice |
+| Another MIDI track | Keys |
+| Audio, group, return or master | Dark. The screen says that the track plays no notes |
+
+A Simpler inside a rack gets keys.
+
+| Control | What it does |
+|---|---|
+| **Layout** | The next layout, see below |
+| **Octave** | Moves the pads. With **Shift**: by one note, or by 4 drum pads |
+| Arrows left, right | Another track |
+| Arrows up, down | Another clip of the track. It does not start |
+| **Accent** | All notes as loud as can be |
+| **Repeat** | Held notes repeat. The buttons on the right pick how fast: 1/4 at the bottom, 1/32t at the top. Press harder for louder notes |
+| Swing knob | Swing of the Set. Repeat uses it at 1/8, 1/16 and 1/32 |
+| Touch strip | Pitch bend. With **Shift**: modulation |
+| First pedal | Sustain |
+| Second pedal | Record, with all pads |
+
+Hold **Accent** or **Repeat** for longer to have it only so long. You can also press the button below the name of a track to
+play that one. **Session** shows the clips again.
+
+### Keys and chords
+
+The key note has the colour of the track. The other notes of the scale are grey. Notes you play are green.
+
+Press **Scale** to choose the root and the scale of the Set, and how the keys lie:
+
+- **In Key**: only notes of the scale. Off: all notes.
+- **Fixed**: the lowest pad is always near C. Off: it is the root.
+- **Rows**: from one row to the next it is a fourth, a third, or 8 pads (**Sequent**).
+
+**Layout** changes to chords of the scale. Each column is a step of the scale. The rows from below: chord, two inversions,
+seventh chord. The upper four rows are single notes.
+
+### Drums
+
+**Layout** goes through three layouts:
+
+- 16 pads at the lower left, and the loop of the clip at the lower right. Each pad there is a bar. Hold one and tap another:
+  the loop goes from the first to the last. Tap one twice: only this bar.
+- 64 pads.
+- 16 pads, and 16 velocities of the picked pad.
+
+| Hold | Tap a drum pad |
+|---|---|
+| Nothing | Plays it, and picks it |
+| **Select** | Picks it without a sound |
+| **Mute**, **Solo** | Mutes it, plays only it |
+| **Delete** | Deletes its notes in the clip. The sound stays |
+| **Quantize** | Quantizes its notes in the clip |
+| **Duplicate** | Copies it to the pad that you tap next. What was there is replaced |
+
+A pad that is on solo is blue, a muted one is dark yellow.
 
 While you play, the input of the track in Live is `Push 2 Pads`. After that, the track gets its old input back.
 
@@ -102,10 +155,9 @@ You can plug in the power supply at any time. The lights get bright a few second
 
 ## What it does not do
 
-- It has no step sequencer, no drum layout, no Repeat and no browser.
+- It has no step sequencer and no browser.
 - It does not open racks: you cannot go to a device in a rack with the buttons of the Push 2.
 - It makes no new clips. An empty pad does nothing.
-- The swing knob and the second pedal do nothing.
 
 ## Build it
 

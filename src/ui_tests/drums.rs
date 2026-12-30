@@ -66,6 +66,15 @@ fn octave_goes_by_sixteen_pads_and_with_shift_by_four() {
     assert_eq!(notes(&with(b.saved.last().unwrap().clone()))[0], Some(112));
 }
 
+#[test]
+fn a_long_name_leaves_room_for_the_words() {
+    let (mut b, sent) = Bench::plays(&json!({}), json!({"drum_rack": 77}));
+    b.answer(sent[0].0, json!({"pads": [{"note": 36, "name": "Kick 909 Long Tail Processed Two", "chains": 1, "color": SKY}]}));
+    b.press(Button::Duplicate);
+    b.press(pad(0, 7));
+    assert_eq!(b.said(), "COPY KICK 909 LONG TAIL..: PRESS ANOTHER PAD");
+}
+
 /// Live is told when the hand has a rest, and only of the last one.
 #[test]
 fn a_hit_picks_the_pad() {

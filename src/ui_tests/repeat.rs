@@ -93,6 +93,22 @@ fn notes_that_are_held_already_begin_to_repeat() {
     assert_eq!(cues(&b)[0].note, 36);
 }
 
+/// The other track does not hear a pad that was hit for the first one.
+#[test]
+fn a_held_pad_does_not_go_on_to_another_track() {
+    let mut b = keys(json!({}));
+    playing(&mut b);
+    b.press(Button::Repeat);
+    hit(&mut b, 0, 7, 90);
+    let sent = b.press_all(Button::Lower(6));
+    b.answer(Bench::asked(&sent, "take")[0], json!({"track": 6, "id": 106}));
+    b.topic("own.track", own_track(6, json!({})));
+    assert_eq!(b.table().owner, Some(106));
+    assert!(cues(&b).is_empty());
+    hit(&mut b, 1, 7, 90);
+    assert_eq!(cues(&b).len(), 1);
+}
+
 #[test]
 fn scene_buttons_pick_the_grid() {
     let mut b = keys(json!({}));
