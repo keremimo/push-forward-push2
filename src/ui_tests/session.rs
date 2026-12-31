@@ -15,7 +15,10 @@ fn topics_run_only_while_a_push_2_is_there() {
 fn a_pad_starts_its_clip() {
     let mut b = Bench::ready();
     assert_eq!(b.press(PAD), [json!({"ns": "session", "cmd": "fire_clip", "track": "id:100", "scene": "id:500"})]);
-    assert_eq!(b.press(pad(5, 5)), [] as [Value; 0]); // empty
+    let mut v = selected(0);
+    v["tracks"][5]["can_arm"] = false.into();
+    b.topic("tracks", v);
+    assert_eq!(b.press(pad(5, 5)), [] as [Value; 0]); // empty, and nothing can record there
     b.press(Button::Shift);
     b.press(Button::Arrow(Dir::Right));
     b.press(Button::Arrow(Dir::Down));
@@ -334,25 +337,95 @@ fn a_red_pad_of_the_own_track_records_the_own_clip() {
     w["grid"][3][1] = json!({"id": 4711, "name": "", "color": 1, "recording": true, "midi": true});
     b.topic("own.window", w);
     assert_eq!(b.own["clip_id"], 4711);
-    // the same pad ends it: the clip plays
-    assert_eq!(b.press(pad(1, 3))[0]["cmd"], "fire_clip");
+    // the same pad ends it: the clip plays. To start it would leave overdub on
+    let sent = b.press_all(pad(1, 3));
+    assert_eq!(sent[0].1, line("session", "record", json!({"clip_id": 4711, "only_end": true})));
+    b.answer(sent[0].0, json!({"does": "end"}));
+    assert_eq!(b.said(), "RECORDED");
 }
 
-/// Else a clip that records on our track would get no more notes.
 #[test]
-fn a_red_pad_of_another_track_records_there_and_ours_stays() {
-    let mut b = armed();
+fn a_pad_ends_the_recording_of_any_track() {
+    let mut b = Bench::ready();
+    let mut w = window(&b.own["window"], 12, 10);
+    w["grid"][3][5] = json!({"id": 4711, "name": "", "color": 1, "recording": true, "midi": false});
+    b.topic("own.window", w);
+    assert_eq!(b.press(pad(5, 3)), [line("session", "record", json!({"clip_id": 4711, "only_end": true}))]);
+}
+
+/// Tracks 2 to 6 can be armed, none is. Track 2 is ours.
+fn can_arm() -> Bench {
+    let mut b = Bench::ready();
+    let mut v = selected(1);
+    (1..6).for_each(|t| v["tracks"][t]["can_arm"] = true.into());
+    b.topic("tracks", v);
+    b.topic("own.track", own_track(None));
+    b
+}
+
+fn arm(track: usize, on: bool) -> Value {
+    line("track", "set", json!({"track": format!("id:{}", TRACK + track), "arm": on}))
+}
+
+#[test]
+fn an_empty_pad_goes_to_its_track_arms_it_and_records() {
+    let mut b = can_arm();
     b.press(Button::FixedLength);
     b.release(Button::FixedLength);
     let sent = b.press_all(pad(5, 2));
-    assert_eq!(sent.iter().map(|s| s.1.clone()).collect::<Vec<_>>(), [records(5, 2, 8.)]);
-    b.answer(sent[0].0, json!({"does": "record"}));
-    assert_eq!((b.said().as_str(), b.ui.ctx.track_id(), b.ui.ctx.slot_picked()), ("RECORDS 2 BARS", Some(101), false));
-    for (code, words) in [("not_armed", "THE TRACK IS NOT ARMED"), ("slot_taken", "THERE IS A CLIP BY NOW")] {
-        let id = b.press_all(pad(5, 2))[0].0;
-        b.live(error(id, code));
-        assert_eq!(b.said(), words);
-    }
+    assert_eq!(
+        sent.iter().map(|s| s.1.clone()).filter(|v| v["ns"] != "own").collect::<Vec<_>>(),
+        [arm(5, true), records(5, 2, 8.)]
+    );
+    b.answer(sent.last().unwrap().0, json!({"does": "record"}));
+    assert_eq!((b.said().as_str(), &b.own["track"]), ("RECORDS 2 BARS", &json!("id:105")));
+    // another clip plays there: it is not the new one
+    b.topic("own.track", json!({"id": 105, "kind": "midi", "name": "x", "color": RED, "devices": [], "clip_id": 1005}));
+    assert_eq!(b.own["clip_id"], Value::Null);
+    let mut w = window(&b.own["window"], 12, 10);
+    w["grid"][2][5] = json!({"id": 4711, "name": "", "color": 1, "recording": true, "midi": true});
+    b.topic("own.window", w);
+    assert_eq!(b.own["clip_id"], 4711);
+    // ours too, when it is not armed
+    let mut b = can_arm();
+    assert_eq!(b.press(pad(1, 3)), [arm(1, true), records(1, 3, 0.)]);
+}
+
+/// Overdub is for all armed tracks.
+#[test]
+fn a_pad_takes_off_the_arm_of_the_pad_before() {
+    let mut b = can_arm();
+    b.press(pad(4, 2));
+    let sent = b.press(pad(2, 2)); // the first one waits for its bar: it shall record too
+    assert!(!sent.contains(&arm(4, false)) && sent.contains(&arm(2, true)), "{sent:?}");
+    let mut b = can_arm();
+    let id = Bench::asked(&b.press_all(pad(4, 2)), "record")[0];
+    b.answer(id, json!({"does": "record"}));
+    let state = |b: &mut Bench, track: usize, state: &str| {
+        let mut w = window(&b.own["window"], 12, 10);
+        w["grid"][2][track] = json!({"id": 4710, "name": "", "color": 1, "midi": true});
+        w["grid"][2][track][state] = true.into();
+        b.topic("own.window", w);
+    };
+    state(&mut b, 4, "playing");
+    let sent = b.press(pad(5, 2));
+    assert!(sent.contains(&arm(4, false)) && sent.contains(&arm(5, true)), "{sent:?}");
+    // one that records goes on
+    state(&mut b, 5, "recording");
+    let sent = b.press(pad(2, 2));
+    assert!(!sent.contains(&arm(5, false)) && sent.contains(&arm(2, true)), "{sent:?}");
+    // and one that the user armed
+    let mut b = armed();
+    b.press(pad(1, 3));
+    assert!(b.press(pad(5, 2)).iter().all(|v| v["cmd"] != "set" || v["ns"] == "own"));
+}
+
+#[test]
+fn a_quick_second_tap_ends_the_recording() {
+    let mut b = can_arm();
+    b.press(pad(1, 3));
+    let sent = b.press(pad(1, 3)); // Live did not show the clip yet
+    assert_eq!(sent, [line("session", "record", json!({"track": "id:101", "scene": "id:503", "length": 0.0}))]);
 }
 
 #[test]
@@ -360,8 +433,10 @@ fn a_red_pad_blinks_until_its_clip_records() {
     let mut b = armed();
     let red = crate::lights::RED;
     let blinks = |b: &mut Bench| {
-        let seen: Vec<_> = (0..8).map(|_| (b.wait(125), b.pad(5, 2)).1).collect();
-        seen == [red, 0, red, 0, red, 0, red, 0] || seen == [0, red, 0, red, 0, red, 0, red]
+        let mut seen: Vec<_> = (0..16).map(|_| (b.wait(125), b.pad(5, 2)).1).filter(|c| *c != WHITE).collect(); // it is ours too
+        seen.sort_unstable();
+        seen.dedup();
+        seen == [0, red]
     };
     assert!(!blinks(&mut b));
     b.press(pad(5, 2));
@@ -372,7 +447,7 @@ fn a_red_pad_blinks_until_its_clip_records() {
     assert!(blinks(&mut b));
     assert_eq!(b.pad(5, 3), crate::lights::RED_SHADE);
     b.send_window(); // it was stopped before
-    assert_eq!(b.pad(5, 2), crate::lights::RED_SHADE);
+    assert!(!blinks(&mut b));
 }
 
 #[test]

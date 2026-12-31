@@ -38,9 +38,12 @@ Press **Session**. The pads show 8 tracks and 8 scenes.
 | Copy a scene | Hold **Duplicate**, press the scene button |
 | Quantize a clip | Hold **Quantize**, tap the pad. If the page of Quantize opened, it closes when you let go |
 
-The empty pads of an armed track are red, as on the Push 3. Tap one: a new clip records there. It blinks until it starts. Tap it
-again: the recording ends, and the clip plays. **Fixed Length** counts here too. On your track, the new clip is your clip. On another
-armed track, your track stays.
+Tap an empty pad: a new clip records there. The Push 2 goes to its track and arms it first. The pad blinks until it starts. Tap it
+again: the recording ends, and the clip plays, without overdub. If another track records too, overdub stays on until that one ends.
+**Fixed Length** counts here too. The empty pads of an armed track are red, as on the Push 3.
+
+The track stays armed for the next clip. When you tap an empty pad of another track, the arm goes there. A track that records, or that
+you armed yourself, stays armed.
 
 The Push 2 has its own place in the Set. The Push 3 does not move with it.
 
@@ -48,6 +51,10 @@ The Push 2 has its own place in the Set. The Push 3 does not move with it.
 
 One track is **your track** on the Push 2. At the start it is the track that is selected on the Push 3 at that moment. After
 that it changes only when you pick another one on the Push 2. Its first device is your device until you pick another one.
+
+Do you want both Pushes on the same track? Turn **Keep apart** off in **Setup**. Then each track that you select on the Push 3 is
+your track too, and each track that you pick on the Push 2 is selected on the Push 3. A recording is not ended by that: the other
+Push stays on its track, and the screen says `YOUR TRACK RECORDS: IT STAYS` or `THE PUSH 3 RECORDS: IT STAYS`.
 
 - If Live stands still for some seconds, for example while a big plugin loads, all this stays.
 - After a restart of Live, or with another Set, it starts again with the track that is selected then.
@@ -339,7 +346,7 @@ Press **Setup**. The buttons above and below a list go through it, its knob too.
 | Pressure | One value for each pad, one for all pads, or none |
 | Strip | Pitch bend or modulation |
 | Pedal 2 | What the pedal in the second socket does |
-| Keep apart | On: the track that you select on the Push 3 does not hear the pads of the Push 2 |
+| Keep apart | On: each Push has its own track, and the one of the Push 3 does not hear the pads of the Push 2. Off: when you go to another track on one Push, the other one goes there too |
 
 The line below shows the versions of the add-on and of the script, and where the power comes from.
 
@@ -382,7 +389,7 @@ The Setup page shows the step, for example `LOW: USB POWER`.
 ## What it does not do
 
 - The slices of a Simpler have no steps.
-- An empty clip slot of a track that is not armed does nothing until you pick it with **Select**.
+- An empty pad does nothing on a track that cannot be armed, and never stops the clip of its track.
 - It shows the count-in, but cannot set it: Live does not let an add-on do that. Set it on the Push 3.
 
 ## Build it

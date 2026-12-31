@@ -281,6 +281,9 @@ impl Ctx {
         };
         let on = !*state;
         self.set_switch(what, on);
+        if matches!(what, Switch::Arm(t) if self.clips.armed == Some(t)) {
+            self.clips.armed = None; // the user's from now on
+        }
         let chain = |id: u64, more: &str| ("device", "set_chain", json!({"chain_id": id, more: on}));
         let (ns, cmd, more) = match what {
             Switch::Mute(t) => ("track", "set", json!({"track": track_ref(t), "mute": on})),

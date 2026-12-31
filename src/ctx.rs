@@ -10,6 +10,7 @@ mod master;
 mod notes;
 mod own;
 mod playing;
+mod same_track;
 mod scale;
 mod slot;
 mod steps;
@@ -307,6 +308,7 @@ impl Ctx {
         }
         self.look_for_made();
         self.look_for_gone();
+        self.keep_together();
     }
 
     /// The Push 2 is gone. What is ours stays, for a loose cable.

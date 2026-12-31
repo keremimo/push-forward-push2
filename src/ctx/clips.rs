@@ -4,7 +4,7 @@
 use super::own::{Pick, Spot, track_ref};
 use super::{Ask, Ctx, Switch, Told, What};
 use crate::keys::Button;
-use crate::model::Slot;
+use crate::model::{Play, Slot};
 use push_app::script::Refused;
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -58,8 +58,6 @@ pub(super) enum Edit {
     Create(u64, Spot),
     /// Into an empty slot, as we thought.
     Record,
-    /// The same on a track that is not ours.
-    RecordThere,
     Overdub,
     /// A track with this, out of a clip or a drum pad.
     Make(&'static str),
@@ -78,6 +76,8 @@ struct Made {
 pub(crate) struct Clips {
     /// We record into the picked slot, and this clip played on the track before.
     pub(super) before: Option<Option<u64>>,
+    /// The track that a tap on an empty pad armed.
+    pub(super) armed: Option<u64>,
     made: Option<Made>,
     /// Automate is held, and Delete with it is not for the whole clip.
     pub not_all: bool,
@@ -160,7 +160,8 @@ impl Ctx {
         let column = w.tracks.iter().position(|t| Some(t.id) == own);
         let clip = row.zip(column).and_then(|(r, c)| w.grid.get(r)?.get(c)?.clip()).map(|c| c.id);
         // out of sight: the track plays another clip than before
-        let recorded = self.clips.before.and_then(|b| self.track()?.clip.filter(|c| Some(*c) != b));
+        let hidden = row.zip(column).is_none();
+        let recorded = self.clips.before.filter(|_| hidden).and_then(|b| self.track()?.clip.filter(|c| Some(*c) != b));
         match (clip.or(recorded), at, row) {
             (Some(id), ..) => self.pick_clip(Some(id)),
             (_, Spot::At(..), Some(row)) => self.own.clip = Pick::Slot(Spot::Is(self.set.window.scenes[row].id)),
@@ -210,11 +211,36 @@ impl Ctx {
         }
     }
 
-    /// A new clip in this empty slot of an armed track. Ours stays another track: a clip that records there goes on.
-    pub fn record_there(&mut self, track: u64, scene: u64) {
-        let more =
-            json!({"track": track_ref(track), "scene": track_ref(scene), "length": self.fixed_beats(), "only_empty": true});
-        self.edit(Edit::RecordThere, "session", "record", more);
+    /// A clip was told to record in this slot of the own track, and we did not see it yet.
+    pub fn begins_in(&self, scene: u64) -> bool {
+        self.own.clip == Pick::Slot(Spot::Is(scene)) && self.clips.before.is_some()
+    }
+
+    /// So that a tap can record there. The track that we armed in this way before is let go: overdub is for all armed ones.
+    pub fn arm_to_record(&mut self, track: u64) {
+        if let Some(old) = self.clips.armed.filter(|t| *t != track) {
+            let w = &self.set.window;
+            let column = w.tracks.iter().position(|t| t.id == old);
+            let quiet = |c: usize| {
+                let recording = w.grid.iter().filter_map(|row| row.get(c)?.clip()).any(|c| c.play == Play::Recording);
+                !recording && w.tracks[c].fired.is_none()
+            };
+            // out of sight nobody knows
+            let quiet = column.is_some_and(quiet) && !(self.track_id() == Some(old) && self.records());
+            if quiet && self.find_track(old).is_some_and(|t| t.arm) {
+                self.switch(Switch::Arm(old));
+            }
+            self.clips.armed = None;
+        }
+        if self.find_track(track).is_some_and(|t| !t.arm) {
+            self.switch(Switch::Arm(track));
+            self.clips.armed = Some(track);
+        }
+    }
+
+    /// This clip plays then, and overdub is off. To start it would leave overdub on.
+    pub fn end_recording(&mut self, id: u64) {
+        self.edit(Edit::Overdub, "session", "record", json!({"clip_id": id, "only_end": true}));
     }
 
     /// Fixed Length is on.
@@ -403,7 +429,7 @@ impl Ctx {
             Edit::ClearOne(what, false) => format!("NO AUTOMATION NOW: {}", self.label(what)),
             Edit::RestoreAutomation => "AUTOMATION IS BACK".into(),
             Edit::Slices => "THE SIMPLER IS A DRUM RACK NOW".into(),
-            Edit::Record | Edit::RecordThere | Edit::Overdub => match data["does"].as_str().unwrap_or_default() {
+            Edit::Record | Edit::Overdub => match data["does"].as_str().unwrap_or_default() {
                 "record" if self.fixed() => format!("RECORDS {}", LENGTHS[self.length()].0),
                 "record" => "RECORDS UNTIL YOU PRESS AGAIN".into(),
                 "end" => "RECORDED".into(),
@@ -437,8 +463,6 @@ impl Ctx {
             "bad_target" => "NO CLIPS ON A GROUP TRACK",
             "wrong_clip_kind" if audio => "ONLY FOR AUDIO CLIPS",
             "wrong_clip_kind" => "ONLY FOR MIDI CLIPS",
-            "not_armed" if e == Edit::RecordThere => "THE TRACK IS NOT ARMED",
-            "slot_taken" if e == Edit::RecordThere => "THERE IS A CLIP BY NOW",
             "not_armed" if self.track().is_some_and(|t| t.kind == "midi") => "PRESS NOTE, OR ARM WITH SHIFT + RECORD",
             "not_armed" => "ARM WITH SHIFT + RECORD",
             "slot_taken" if matches!(e, Edit::Create(..)) => "THERE IS A CLIP BY NOW: TRY AGAIN",

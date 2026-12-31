@@ -31,6 +31,7 @@ mod probe;
 mod racks;
 mod records;
 mod repeat;
+mod same_track;
 mod session;
 mod setup;
 mod shelf;

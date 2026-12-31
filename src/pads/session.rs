@@ -27,6 +27,13 @@ fn clip(ctx: &Ctx, track: usize, scene: usize) -> Option<&SlotClip> {
     ctx.set.window.slot(track, scene).and_then(Slot::clip)
 }
 
+/// An empty slot of a track that can be armed.
+fn can_record(ctx: &Ctx, track: usize, scene: usize) -> bool {
+    let w = &ctx.set.window;
+    let can_arm = || w.column(track).and_then(|c| ctx.find_track(c.id)).is_some_and(|t| t.can_arm);
+    matches!(w.slot(track, scene), Some(Slot::Empty)) && can_arm()
+}
+
 /// An empty slot of an armed track: a clip can be recorded there. `tracks` has our own presses already, the window only
 /// what Live said.
 fn records(ctx: &Ctx, track: usize, scene: usize) -> bool {
@@ -39,7 +46,8 @@ impl Session {
     fn pad(&mut self, ctx: &mut Ctx, track: usize, scene: usize) {
         let w = &ctx.set.window;
         let (column, row) = (w.column(track).map(|t| t.id), w.row(scene).map(|s| s.id));
-        let clip = clip(ctx, track, scene).map(|c| c.id);
+        let there_is = clip(ctx, track, scene);
+        let (clip, recording) = (there_is.map(|c| c.id), there_is.is_some_and(|c| c.play == Play::Recording));
         let (Some(t), Some(s)) = (column, row) else {
             return; // the Set ends before
         };
@@ -55,20 +63,23 @@ impl Session {
             pick(ctx, clip, track, scene);
         } else if ctx.held.with(Button::Quantize) {
             there(ctx, clip, Ctx::quantize_clip);
-        } else if clip.is_some() {
-            ctx.ask("session", "fire_clip", json!({"track": track_ref(t), "scene": track_ref(s)}));
+        } else if let Some(id) = clip {
+            if recording {
+                ctx.end_recording(id);
+            } else {
+                ctx.ask("session", "fire_clip", json!({"track": track_ref(t), "scene": track_ref(s)}));
+            }
             self.pressed.push((track, scene, ctx.now));
             if ctx.clip_picked() && ctx.track_id() == Some(t) {
                 ctx.pick_clip(clip);
             }
-        } else if records(ctx, track, scene) {
+        } else if records(ctx, track, scene) || can_record(ctx, track, scene) {
             self.pressed.push((track, scene, ctx.now));
-            if ctx.track_id() == Some(t) {
+            ctx.arm_to_record(t);
+            if ctx.track_id() != Some(t) || !ctx.begins_in(s) {
                 pick(ctx, None, track, scene); // Record and all buttons for the own clip are for this one now
-                ctx.record();
-            } else {
-                ctx.record_there(t, s);
             }
+            ctx.record();
         }
     }
 

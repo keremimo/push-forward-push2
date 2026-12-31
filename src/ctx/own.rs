@@ -1,8 +1,9 @@
 //! What is ours: a track, a device and a clip, each by Live's number. So it stays the same one when it moves or gets a
 //! new name. At first the track is the one that is selected on the Push 3, and it stays that one. The device is one of
-//! this track. Only Shift + Device lets the device follow the Push 3.
+//! this track. Only Shift + Device lets the device follow the Push 3, and only Keep apart, turned off, the track.
 
 use super::gone::Known;
+use super::same_track::Both;
 use super::{Ask, Ctx, What};
 use crate::model::{self, OwnTrack};
 use serde_json::{Map, Value, json};
@@ -71,6 +72,7 @@ pub(super) struct Own {
     /// The track and its clip that played last. It is ours until another one plays.
     pub(super) seen: Option<(u64, u64)>,
     pub(super) known: Option<Known>,
+    pub(super) both: Both,
     /// The Set that all this is from.
     pub(super) master: Option<u64>,
     /// Devices that were deleted. The list of the track can be older.

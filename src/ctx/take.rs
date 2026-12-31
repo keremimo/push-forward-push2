@@ -36,7 +36,7 @@ impl Ctx {
     }
 
     /// The own track has a clip that records, or that is about to.
-    fn records(&self) -> bool {
+    pub(super) fn records(&self) -> bool {
         let (w, own, t) = (&self.set.window, self.track_id(), self.track());
         let column = w.tracks.iter().position(|t| Some(t.id) == own);
         let in_slot = |c: usize| w.grid.iter().filter_map(|row| row.get(c)?.clip()).any(|c| c.play == Play::Recording);
