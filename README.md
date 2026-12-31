@@ -219,8 +219,8 @@ Press **Device**. The 8 knobs turn 8 parameters of a device. **Page** left and r
 the way to the device: track, rack, chain, device.
 
 Many of Live's own devices have banks with names, the same ones as on a Push from Ableton. The screen shows the name and the
-number, for example `FILTER 3/9`. A knob with nothing above it does nothing here. Parameters that are in no bank are only in
-Live. Plugins, racks and other devices have pages of 8 with all their parameters, for example `BANK 1/25`. A rack shows as many
+number, for example `FILTER 3/9`. A knob with nothing above it does nothing here. All other parameters are
+behind them, on `MORE 1`, `MORE 2` and so on. Plugins, racks and other devices have pages of 8 with all their parameters, for example `BANK 1/25`. A rack shows as many
 macros as Live does. Each device stays at the bank where you left it.
 
 The knobs stay on your device, whatever you select on the Push 3. Only after **Shift + Device** they go to the device that is
