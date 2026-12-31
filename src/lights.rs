@@ -53,6 +53,8 @@ fn white(p: Power) -> (u8, u8) {
 }
 
 pub const RED: u8 = 127;
+/// Where a clip can be recorded. The number that the Push 3 has for it.
+pub const RED_SHADE: u8 = 27;
 pub const GREEN: u8 = 126;
 pub const BLUE: u8 = 125;
 pub const YELLOW: u8 = 7;

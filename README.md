@@ -38,6 +38,10 @@ Press **Session**. The pads show 8 tracks and 8 scenes.
 | Copy a scene | Hold **Duplicate**, press the scene button |
 | Quantize a clip | Hold **Quantize**, tap the pad. If the page of Quantize opened, it closes when you let go |
 
+The empty pads of an armed track are red, as on the Push 3. Tap one: a new clip records there. It blinks until it starts. Tap it
+again: the recording ends, and the clip plays. **Fixed Length** counts here too. On your track, the new clip is your clip. On another
+armed track, your track stays.
+
 The Push 2 has its own place in the Set. The Push 3 does not move with it.
 
 ### Your track
@@ -63,7 +67,7 @@ it is still the one that played last: steps go into it, and **Record** starts it
 
 | Button | What it does with the own clip |
 |---|---|
-| **Record** | On an empty pad that you picked: records a new clip. On a MIDI clip: overdub on and off. Without a clip: records in the Session. The track must be armed. For a MIDI track, press **Note** first. For an audio track, press **Shift + Record** |
+| **Record** | On an empty pad that you picked: records a new clip. On a MIDI clip: overdub on and off. Without a clip: records in the Session. The track must be armed. For a MIDI track, press **Note** first. For an audio track, press the button below its name twice, or **Shift + Record** |
 | **Fixed Length** | On: a new clip gets a fixed length. Hold it to choose from 1 beat to 32 bars with the buttons below the screen, on each page |
 | **New** | Stops the track and picks its next empty pad for **Record** |
 | **Duplicate** | Copies it to the next free pad |
@@ -202,6 +206,9 @@ is one **Undo**. A turn of a knob is one, too.
 
 While you play, the input of the track in Live is `Push 2 Pads`. After that, the track gets its old input back.
 
+You can play the same track on both Pushes: select it on the Push 3. Its input is `All Ins` as long as it is selected there, so
+other keyboards reach it too. This needs a PushForward newer than 1.2.0. With 1.2.0, the pads of the Push 3 are dark on that track.
+
 ## Mix
 
 ![The Mix page: eight tracks with their volume](docs/mix.png)
@@ -256,6 +263,7 @@ These work on the Mix page and on the Device page. The buttons below the screen 
 | You want to | Do this |
 |---|---|
 | Pick a track | The button below its name |
+| Arm or disarm a track | Press the button below its name twice, quickly. As on the Push 3 |
 | Mute, solo or stop a track | Hold **Mute**, **Solo** or **Stop Clip**, press the button below its name. **M** at a name: muted. **S**: solo |
 | Mute, solo or stop the picked track | Press **Mute**, **Solo** or **Stop Clip** short and alone |
 | Fold or unfold a group in Live | **Shift** + the button below its name. The Push 2 always shows all tracks |
@@ -374,7 +382,7 @@ The Setup page shows the step, for example `LOW: USB POWER`.
 ## What it does not do
 
 - The slices of a Simpler have no steps.
-- An empty clip slot does nothing until you pick it with **Select**.
+- An empty clip slot of a track that is not armed does nothing until you pick it with **Select**.
 - It shows the count-in, but cannot set it: Live does not let an add-on do that. Set it on the Push 3.
 
 ## Build it

@@ -14,7 +14,7 @@ pub mod setup;
 pub mod steps;
 
 use crate::alone;
-use crate::ctx::{Ctx, EIGHT, News, Switch, What};
+use crate::ctx::{Ctx, EIGHT, News, Switch, TWICE, What};
 use crate::keys::{Button, Input};
 use crate::lights::{self, Lamps};
 use crate::model::Track;
@@ -102,9 +102,11 @@ pub fn lower(ctx: &mut Ctx, n: u8) {
     }
 }
 
-/// The button of a track: stop, mute, solo or fold while their button is held, else it picks the track.
+/// The button of a track: stop, mute, solo or fold while their button is held, else it picks the track. Twice: it arms
+/// it, as on the Push 3.
 pub fn press_track(ctx: &mut Ctx, id: u64) {
-    let group = ctx.find_track(id).is_some_and(|t| t.folded.is_some());
+    let (group, can_arm) = ctx.find_track(id).map_or((false, false), |t| (t.folded.is_some(), t.can_arm));
+    let twice = ctx.track_tapped.take().is_some_and(|(track, at)| track == id && ctx.now < at + TWICE);
     if ctx.held.with(Button::Delete) {
         ctx.say("DELETE TRACKS ON THE PUSH 3");
     } else if ctx.held.with(Button::StopClip) {
@@ -113,8 +115,11 @@ pub fn press_track(ctx: &mut Ctx, id: u64) {
         alone::switch(ctx, b, id);
     } else if group && ctx.held.with(Button::Shift) {
         ctx.switch(Switch::Fold(id));
+    } else if twice && can_arm && ctx.track_id() == Some(id) {
+        alone::arm(ctx);
     } else {
         ctx.pick_track(id);
+        ctx.track_tapped = Some((id, ctx.now));
     }
 }
 

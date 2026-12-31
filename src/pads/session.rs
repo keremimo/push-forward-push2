@@ -4,7 +4,7 @@ use super::Pads;
 use crate::alone;
 use crate::ctx::{BLOCK, Ctx, EIGHT, News, track_ref};
 use crate::keys::{Button, Dir, Input};
-use crate::lights::{self, GREEN, Lamps, RED, WHITE};
+use crate::lights::{self, GREEN, Lamps, RED, RED_SHADE, WHITE};
 use crate::model::{Play, Slot, SlotClip};
 use serde_json::json;
 use std::time::Duration;
@@ -25,6 +25,14 @@ pub struct Session {
 
 fn clip(ctx: &Ctx, track: usize, scene: usize) -> Option<&SlotClip> {
     ctx.set.window.slot(track, scene).and_then(Slot::clip)
+}
+
+/// An empty slot of an armed track: a clip can be recorded there. `tracks` has our own presses already, the window only
+/// what Live said.
+fn records(ctx: &Ctx, track: usize, scene: usize) -> bool {
+    let w = &ctx.set.window;
+    let armed = || w.column(track).is_some_and(|c| ctx.find_track(c.id).map_or(c.arm, |t| t.arm));
+    matches!(w.slot(track, scene), Some(Slot::Empty)) && armed()
 }
 
 impl Session {
@@ -52,6 +60,14 @@ impl Session {
             self.pressed.push((track, scene, ctx.now));
             if ctx.clip_picked() && ctx.track_id() == Some(t) {
                 ctx.pick_clip(clip);
+            }
+        } else if records(ctx, track, scene) {
+            self.pressed.push((track, scene, ctx.now));
+            if ctx.track_id() == Some(t) {
+                pick(ctx, None, track, scene); // Record and all buttons for the own clip are for this one now
+                ctx.record();
+            } else {
+                ctx.record_there(t, s);
             }
         }
     }
@@ -88,12 +104,20 @@ impl Session {
         if own && ctx.now.as_millis() % OWN < BLINK {
             return WHITE;
         }
-        let Some(clip) = clip(ctx, track, scene) else {
-            return if own { lights::dim(lights::dim(WHITE)) } else { 0 };
-        };
         let first_half = |half: u128| (ctx.now.as_millis() / half).is_multiple_of(2);
-        let color = lights::clip(clip.color);
         let pressed = self.pressed.iter().any(|p| (p.0, p.1) == (track, scene));
+        let Some(clip) = clip(ctx, track, scene) else {
+            // it waits for the next bar
+            let soon = pressed || w.column(track).is_some_and(|c| c.fired == Some(scene));
+            return match records(ctx, track, scene) {
+                true if soon && first_half(BLINK) => RED,
+                true if soon => 0,
+                true => RED_SHADE,
+                false if own => lights::dim(lights::dim(WHITE)),
+                false => 0,
+            };
+        };
+        let color = lights::clip(clip.color);
         match clip.play {
             _ if pressed && !first_half(BLINK) => 0,
             Play::Queued if !first_half(BLINK) => 0,

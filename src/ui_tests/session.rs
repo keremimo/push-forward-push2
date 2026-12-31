@@ -266,3 +266,127 @@ fn odd_settings_give_the_start_values() {
     b.set(12, 10);
     assert_eq!(b.place(), (4, 2));
 }
+
+/// As on the Push 3: a clip can be recorded there.
+#[test]
+fn the_empty_pads_of_an_armed_track_are_red() {
+    let mut b = Bench::ready();
+    let mut v = tracks(12, 2);
+    v["tracks"][5].as_object_mut().unwrap().extend(json!({"can_arm": true, "arm": false}).as_object().unwrap().clone());
+    b.topic("tracks", v);
+    let column = |b: &Bench, col: usize| (0..8).map(|row| b.pad(col, row)).collect::<Vec<_>>();
+    assert_eq!(column(&b, 5), [0; 8]);
+    let clips: Vec<_> = (0..4).map(|col| b.pad(col, 0)).collect();
+    for _ in 0..2 {
+        b.press(Button::Lower(5));
+        b.release(Button::Lower(5));
+    }
+    // at once, before Live says it
+    assert_eq!(column(&b, 5), [crate::lights::RED_SHADE; 8]);
+    assert_eq!((column(&b, 6), b.pad(5, 7)), (vec![0; 8], crate::lights::RED_SHADE));
+    assert_eq!((0..4).map(|col| b.pad(col, 0)).collect::<Vec<_>>(), clips);
+    for _ in 0..2 {
+        b.press(Button::Lower(5));
+        b.release(Button::Lower(5));
+    }
+    assert_eq!(column(&b, 5), [0; 8]);
+}
+
+#[test]
+fn an_armed_track_keeps_its_clips_and_is_dark_where_no_clip_can_start() {
+    let mut b = Bench::ready();
+    let mut v = tracks(12, 2);
+    v["tracks"][0].as_object_mut().unwrap().extend(json!({"can_arm": true, "arm": true}).as_object().unwrap().clone());
+    b.topic("tracks", v);
+    let red = crate::lights::RED_SHADE;
+    assert_eq!((b.pad(0, 0), b.pad(0, 1)), (nearest(RED), red));
+    let mut w = window(&b.own["window"], 12, 10);
+    w["grid"][1][0] = false.into(); // its stop button was taken away
+    b.topic("own.window", w);
+    assert_eq!((b.pad(0, 1), b.pad(0, 2)), (0, red));
+}
+
+/// Tracks 2 and 6 are armed, track 2 is ours.
+fn armed() -> Bench {
+    let mut b = Bench::ready();
+    let mut v = selected(1);
+    for t in [1, 5] {
+        v["tracks"][t].as_object_mut().unwrap().extend(json!({"can_arm": true, "arm": true}).as_object().unwrap().clone());
+    }
+    b.topic("tracks", v);
+    b.topic("own.track", own_track(None));
+    b
+}
+
+fn records(track: usize, scene: usize, length: f64) -> Value {
+    let (track, scene) = (format!("id:{}", TRACK + track), format!("id:{}", SCENE + scene));
+    line("session", "record", json!({"track": track, "scene": scene, "length": length, "only_empty": true}))
+}
+
+#[test]
+fn a_red_pad_of_the_own_track_records_the_own_clip() {
+    let mut b = armed();
+    let sent = b.press_all(pad(1, 3));
+    assert_eq!(sent.iter().map(|s| s.1.clone()).collect::<Vec<_>>(), [records(1, 3, 0.)]);
+    b.answer(sent[0].0, json!({"does": "record"}));
+    assert_eq!(b.said(), "RECORDS UNTIL YOU PRESS AGAIN");
+    let mut w = window(&b.own["window"], 12, 10);
+    w["grid"][3][1] = json!({"id": 4711, "name": "", "color": 1, "recording": true, "midi": true});
+    b.topic("own.window", w);
+    assert_eq!(b.own["clip_id"], 4711);
+    // the same pad ends it: the clip plays
+    assert_eq!(b.press(pad(1, 3))[0]["cmd"], "fire_clip");
+}
+
+/// Else a clip that records on our track would get no more notes.
+#[test]
+fn a_red_pad_of_another_track_records_there_and_ours_stays() {
+    let mut b = armed();
+    b.press(Button::FixedLength);
+    b.release(Button::FixedLength);
+    let sent = b.press_all(pad(5, 2));
+    assert_eq!(sent.iter().map(|s| s.1.clone()).collect::<Vec<_>>(), [records(5, 2, 8.)]);
+    b.answer(sent[0].0, json!({"does": "record"}));
+    assert_eq!((b.said().as_str(), b.ui.ctx.track_id(), b.ui.ctx.slot_picked()), ("RECORDS 2 BARS", Some(101), false));
+    for (code, words) in [("not_armed", "THE TRACK IS NOT ARMED"), ("slot_taken", "THERE IS A CLIP BY NOW")] {
+        let id = b.press_all(pad(5, 2))[0].0;
+        b.live(error(id, code));
+        assert_eq!(b.said(), words);
+    }
+}
+
+#[test]
+fn a_red_pad_blinks_until_its_clip_records() {
+    let mut b = armed();
+    let red = crate::lights::RED;
+    let blinks = |b: &mut Bench| {
+        let seen: Vec<_> = (0..8).map(|_| (b.wait(125), b.pad(5, 2)).1).collect();
+        seen == [red, 0, red, 0, red, 0, red, 0] || seen == [0, red, 0, red, 0, red, 0, red]
+    };
+    assert!(!blinks(&mut b));
+    b.press(pad(5, 2));
+    let mut w = window(&b.own["window"], 12, 10);
+    w["tracks"][5]["fired"] = 2.into(); // Live waits for the next bar
+    b.topic("own.window", w);
+    b.wait(2000);
+    assert!(blinks(&mut b));
+    assert_eq!(b.pad(5, 3), crate::lights::RED_SHADE);
+    b.send_window(); // it was stopped before
+    assert_eq!(b.pad(5, 2), crate::lights::RED_SHADE);
+}
+
+#[test]
+fn held_buttons_do_their_own_thing_with_a_red_pad() {
+    for held in
+        [Button::Select, Button::Delete, Button::Duplicate, Button::Quantize, Button::Mute, Button::Solo, Button::StopClip]
+    {
+        let mut b = armed();
+        b.press(held);
+        assert!(b.press(pad(1, 3)).iter().all(|v| v["cmd"] != "record"), "{held:?}");
+    }
+    let mut b = armed(); // its stop button was taken away: dark, and nothing starts
+    let mut w = window(&b.own["window"], 12, 10);
+    w["grid"][3][1] = false.into();
+    b.topic("own.window", w);
+    assert_eq!(b.press(pad(1, 3)), [] as [Value; 0]);
+}

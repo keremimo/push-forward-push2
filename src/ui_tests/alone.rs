@@ -116,3 +116,71 @@ fn on_the_mix_page_the_master_is_alone() {
     assert_eq!(mix(&b).alone, None);
     assert!(b.saved.iter().all(|s| s["alone"].is_null())); // nobody asked for it
 }
+
+/// Track 2 and 3 can be armed, track 4 is a group.
+fn arms() -> Bench {
+    let mut b = Bench::ready();
+    let mut v = tracks(12, 2);
+    v["selected"] = 1.into();
+    for (n, more) in
+        [(1, json!({"can_arm": true, "arm": false})), (2, json!({"can_arm": true, "arm": false})), (3, json!({"can_arm": false}))]
+    {
+        v["tracks"][n].as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+    }
+    b.topic("tracks", v);
+    b
+}
+
+fn arm(track: usize, on: bool) -> Vec<Value> {
+    vec![set_track(track, json!({"arm": on}))]
+}
+
+/// As on the Push 3.
+#[test]
+fn two_presses_of_a_track_arm_it() {
+    for page in [Button::Mix, Button::Device, Button::Clip] {
+        let mut b = arms();
+        if page != Button::Mix {
+            b.press(page);
+        }
+        let tap = |b: &mut Bench| {
+            let sent = b.press(Button::Lower(2));
+            b.release(Button::Lower(2));
+            sent.into_iter().filter(|v| v["cmd"] == "set").collect::<Vec<_>>()
+        };
+        assert_eq!(tap(&mut b), NONE);
+        b.wait(200);
+        assert_eq!((tap(&mut b), said(&b)), (arm(2, true), "ARMED: 3-TRACK"));
+        assert_eq!(b.own["track"], "id:102");
+        b.wait(100);
+        assert_eq!(tap(&mut b), NONE); // the third one is a first one again
+        assert_eq!((tap(&mut b), said(&b)), (arm(2, false), "NOT ARMED: 3-TRACK"));
+    }
+}
+
+#[test]
+fn two_presses_that_are_not_one_act_arm_nothing() {
+    let mut b = arms();
+    b.press(Button::Lower(1));
+    b.wait(400);
+    assert_eq!(b.press(Button::Lower(1)), NONE); // too late
+    b.wait(1000);
+    for n in [1, 2, 1] {
+        assert_eq!(b.press(Button::Lower(n)).iter().filter(|v| v["cmd"] == "set").count(), 0); // another one between
+    }
+    b.wait(1000);
+    b.press(Button::Lower(1));
+    b.press(Button::Mute);
+    b.press(Button::Lower(1));
+    b.release(Button::Mute);
+    assert_eq!(b.press(Button::Lower(1)), NONE); // it was muted between
+}
+
+#[test]
+fn two_presses_of_a_track_that_cannot_be_armed_only_pick_it() {
+    let mut b = arms();
+    for _ in 0..2 {
+        assert_eq!(b.press(Button::Lower(3)).iter().filter(|v| v["cmd"] == "set").count(), 0);
+    }
+    assert_eq!((b.own["track"].clone(), said(&b)), (json!("id:103"), ""));
+}

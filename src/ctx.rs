@@ -20,7 +20,7 @@ mod wipe;
 pub use clip_values::{Field, RECORD_GRIDS, beats as beats_text};
 pub use clips::{BLOCK, GRIDS, LENGTHS};
 pub use going::Going;
-pub use held::{Held, Pad, Sound};
+pub use held::{Held, Pad, Sound, TWICE};
 pub use kept::Kept;
 pub use own::{Told, track_ref};
 pub use playing::{Change, Latch, Playing, Rack};
@@ -123,6 +123,8 @@ pub enum News {
 pub struct Ctx {
     pub now: Duration,
     pub held: Held,
+    /// The button of this track was pressed, and nothing else was meant with it.
+    pub track_tapped: Option<(u64, Duration)>,
     pub kept: Kept,
     pub set: Set,
     /// Of the Push 2. None: it did not say yet.
@@ -180,6 +182,7 @@ impl Ctx {
         Self {
             now: Duration::ZERO,
             held: Held::default(),
+            track_tapped: None,
             kept,
             set: Set::default(),
             clock: Clock::default(),

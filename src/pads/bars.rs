@@ -1,7 +1,7 @@
 //! The loop of the own clip on 16 pads, one for each bar. A long clip: one for 2, 4, .. bars.
 
 use super::steps;
-use crate::ctx::Ctx;
+use crate::ctx::{Ctx, TWICE};
 use crate::lights::{self, BLUE, GREEN, WHITE};
 use crate::model::OwnClip;
 use serde_json::json;
@@ -10,8 +10,6 @@ use std::time::Duration;
 const COUNT: f64 = 16.;
 /// Above it.
 pub const STEP_ROWS: usize = 4;
-/// Two taps so close are one act.
-const TWICE: Duration = Duration::from_millis(400);
 
 #[derive(Default)]
 pub struct Bars {

@@ -58,6 +58,8 @@ pub(super) enum Edit {
     Create(u64, Spot),
     /// Into an empty slot, as we thought.
     Record,
+    /// The same on a track that is not ours.
+    RecordThere,
     Overdub,
     /// A track with this, out of a clip or a drum pad.
     Make(&'static str),
@@ -206,6 +208,13 @@ impl Ctx {
             Some(id) => self.edit(Edit::Overdub, "session", "record", json!({"clip_id": id})),
             None => self.switch(Switch::SessionRecord),
         }
+    }
+
+    /// A new clip in this empty slot of an armed track. Ours stays another track: a clip that records there goes on.
+    pub fn record_there(&mut self, track: u64, scene: u64) {
+        let more =
+            json!({"track": track_ref(track), "scene": track_ref(scene), "length": self.fixed_beats(), "only_empty": true});
+        self.edit(Edit::RecordThere, "session", "record", more);
     }
 
     /// Fixed Length is on.
@@ -394,7 +403,7 @@ impl Ctx {
             Edit::ClearOne(what, false) => format!("NO AUTOMATION NOW: {}", self.label(what)),
             Edit::RestoreAutomation => "AUTOMATION IS BACK".into(),
             Edit::Slices => "THE SIMPLER IS A DRUM RACK NOW".into(),
-            Edit::Record | Edit::Overdub => match data["does"].as_str().unwrap_or_default() {
+            Edit::Record | Edit::RecordThere | Edit::Overdub => match data["does"].as_str().unwrap_or_default() {
                 "record" if self.fixed() => format!("RECORDS {}", LENGTHS[self.length()].0),
                 "record" => "RECORDS UNTIL YOU PRESS AGAIN".into(),
                 "end" => "RECORDED".into(),
@@ -428,6 +437,8 @@ impl Ctx {
             "bad_target" => "NO CLIPS ON A GROUP TRACK",
             "wrong_clip_kind" if audio => "ONLY FOR AUDIO CLIPS",
             "wrong_clip_kind" => "ONLY FOR MIDI CLIPS",
+            "not_armed" if e == Edit::RecordThere => "THE TRACK IS NOT ARMED",
+            "slot_taken" if e == Edit::RecordThere => "THERE IS A CLIP BY NOW",
             "not_armed" if self.track().is_some_and(|t| t.kind == "midi") => "PRESS NOTE, OR ARM WITH SHIFT + RECORD",
             "not_armed" => "ARM WITH SHIFT + RECORD",
             "slot_taken" if matches!(e, Edit::Create(..)) => "THERE IS A CLIP BY NOW: TRY AGAIN",

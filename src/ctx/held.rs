@@ -6,6 +6,8 @@ use std::time::Duration;
 
 /// Held longer: the user thought of something else, or wanted to see what it does.
 const SHORT: Duration = Duration::from_millis(400);
+/// Two presses so close are one act.
+pub const TWICE: Duration = Duration::from_millis(400);
 
 struct Down {
     button: Button,
