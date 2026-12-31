@@ -9,7 +9,7 @@ This is an unofficial add-on. Ableton does not support it.
 
 ## What you need
 
-- Push 3 Standalone with PushForward.
+- Push 3 Standalone with PushForward 1.2.0 or newer.
 - The PushHack Remote Script 0.7.0 or newer, turned on in Live. It comes with PushForward. If it is too old, the Push 2 shows
   `UPDATE PUSHFORWARD, THEN RESTART LIVE`.
 - A Push 2 and a USB cable. Its own power supply is better, see "Power".
@@ -51,6 +51,9 @@ that it changes only when you pick another one on the Push 2. Its first device i
   the next one on the track is yours: `YOUR DEVICE IS GONE`.
 - While your track records, you can go to **Session** and the recording goes on. If you pick another track, the pads play
   that one. The screen says `NO MORE NOTES INTO THE CLIP ON` and the name of the track.
+- Both Pushes can record at the same time. One case ends the recording of the Push 2: the Push 3 is in **Note**, and you press
+  the button of another MIDI track on it. This is a rule of the Push 3, and it ends its own recording in the same way. In
+  **Session** on the Push 3 you can change tracks freely.
 
 ### Your clip
 

@@ -2,7 +2,7 @@
   "id": "push2",
   "name": "Push 2",
   "version": "0.1.0",
-  "description": "Use a Push 2 on the USB port as a second surface with its own view: clips, mixer and devices. Needs PushForward and its Remote Script in Live.",
+  "description": "Plug a Push 2 into the USB-A port and it controls the same Live, with a view of its own: clips, notes, steps, devices, mixer and browser. Needs PushForward 1.2.0 and the PushHack Remote Script enabled in Live.",
   "binary": "push2",
   "enabled": true,
   "port": 7711
